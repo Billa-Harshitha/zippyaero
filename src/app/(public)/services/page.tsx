@@ -28,6 +28,7 @@ export default async function ServicesPage() {
         secondaryLabel="View package estimates"
       />
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-14 sm:px-6 md:grid-cols-2 lg:px-8 lg:py-20">
+        {services.length === 0 && <div className="premium-card rounded-2xl p-7 md:col-span-2"><h2 className="font-heading text-xl font-semibold">Service catalog unavailable</h2><p className="mt-3 text-sm">Explore our fictional workflows while the published catalog is unavailable.</p><Link className="mt-4 inline-flex text-sm font-semibold text-[#6F1D3B] underline" href="/demos">Try industry dashboards</Link></div>}
         {services.map((srv) => (
           <div key={srv.id} className="premium-card flex flex-col justify-between rounded-2xl p-7">
             <div className="space-y-4">

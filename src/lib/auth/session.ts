@@ -23,7 +23,11 @@ export async function getCurrentSession(): Promise<SessionContext | null> {
     } = await supabase.auth.getUser();
     if (error || !user) return null;
 
-    const [{ data: profile }, { data: roleRows }, { data: bmRows }] = await Promise.all([
+    const [
+      { data: profile, error: profileError },
+      { data: roleRows, error: roleError },
+      { data: bmRows, error: membershipError },
+    ] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", user.id).single(),
       supabase.from("user_roles").select("role").eq("user_id", user.id),
       supabase
@@ -32,14 +36,18 @@ export async function getCurrentSession(): Promise<SessionContext | null> {
         .eq("user_id", user.id),
     ]);
 
-    if (!profile || profile.account_status !== "active" || profile.deleted_at) {
+    if (profileError || roleError || membershipError ||
+      !profile || profile.account_status !== "active" || profile.deleted_at) {
       return null;
     }
 
-    const roles: AppRole[] =
-      roleRows && roleRows.length > 0
-        ? (roleRows.map((r) => r.role) as AppRole[])
-        : ["customer"];
+    // A confirmed signup has an explicit customer role from the database
+    // trigger. Missing roles are not an implicit grant.
+    const allowedRoles: AppRole[] = ["super_admin", "admin", "staff", "customer"];
+    const roles = (roleRows ?? [])
+      .map((r) => r.role)
+      .filter((role): role is AppRole => allowedRoles.includes(role as AppRole));
+    if (roles.length === 0) return null;
 
     return {
       mode: "supabase",

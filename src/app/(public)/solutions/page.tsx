@@ -20,8 +20,8 @@ export default function SolutionsPage() {
         description="Explore 11 industry blueprints that pair reusable architecture with the workflows, language, and conversion points your customers expect."
         primaryHref="/contact"
         primaryLabel="Find my solution"
-        secondaryHref="/products"
-        secondaryLabel="Explore Website Factory"
+        secondaryHref="/demos"
+        secondaryLabel="Try industry dashboards"
       />
       <div className="mx-auto max-w-7xl space-y-12 px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
         <section className="space-y-8">

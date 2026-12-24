@@ -10,7 +10,8 @@ build/
 
 # Environment
 .env
-.env*.local
+.env.*
+.envrc
 !.env.example
 
 # Testing & Logs
@@ -26,3 +27,35 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+
+# AWS build output and local configuration
+.amplify/
+.amplifygen3/
+.aws/
+*.tsbuildinfo
+
+# Credentials, local data and backups never enter Git
+*.pem
+*.p12
+*.pfx
+*.key
+credentials.json
+secrets.json
+.local-storage/
+local-storage/
+local_storage/
+localStorage/
+storage/
+backups/
+backup/
+*_backup/
+*.bak
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+*.mp4
+*.mov

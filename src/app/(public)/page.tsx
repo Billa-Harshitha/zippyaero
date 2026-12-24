@@ -77,8 +77,8 @@ export default async function HomePage() {
                 Map the problem
                 <ArrowUpRight />
               </Link>
-              <Link href="/services" className="za-secondary-action">
-                Explore capabilities
+              <Link href="/demos" className="za-secondary-action">
+                Try interactive demos
               </Link>
             </div>
           </ScrollReveal>
@@ -146,6 +146,7 @@ export default async function HomePage() {
           </h2>
         </div>
         <div className="za-service-list">
+          {services.length === 0 && <div className="border-y border-[#1B1718]/15 p-6 text-sm text-[#70666A]">Service catalog is not available right now. Explore the capability overview or try a sample dashboard.</div>}
           {services.map((service, index) => (
             <Link
               href={`/contact?service=${encodeURIComponent(service.name)}`}
@@ -186,9 +187,10 @@ export default async function HomePage() {
         <div className="za-work-heading">
           <p>05 / Demonstrations</p>
           <h2>Work to examine.<br /><em>Not claims to admire.</em></h2>
-          <Link href="/work">View portfolio <ArrowUpRight /></Link>
+          <Link href="/demos">Try industry dashboards <ArrowUpRight /></Link>
         </div>
         <div className="za-work-grid">
+          {portfolio.length === 0 && <p className="col-span-full border-y border-[#1B1718]/15 p-6 text-sm text-[#70666A]">No published portfolio examples are available. The interactive sample dashboards are still available to explore.</p>}
           {portfolio.map((item, index) => (
             <article key={item.id}>
               <div className={`za-work-preview za-work-preview-${index + 1}`}>
@@ -236,6 +238,9 @@ export default async function HomePage() {
           <h2>Scope first.<br /><em>Price clearly.</em></h2>
         </div>
         <div className="za-pricing-list">
+          {packages.length === 0 && <Link href="/contact">
+            <h3>Custom quote</h3><p>Scope-specific pricing; no public package estimates are currently available.</p><strong>On request</strong><ArrowUpRight />
+          </Link>}
           {packages.map((pkg) => (
             <Link
               href={`/contact?package=${encodeURIComponent(pkg.tierCode)}&service=${encodeURIComponent(pkg.name + " Package")}`}

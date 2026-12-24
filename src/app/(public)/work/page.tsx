@@ -22,11 +22,12 @@ export default async function WorkPage() {
         description="Explore clearly labelled demonstration builds that illustrate Zippyaero engineering standards. Real client case studies are published only with written approval."
         primaryHref="/contact"
         primaryLabel="Request a similar build"
-        secondaryHref="/services"
-        secondaryLabel="See our services"
+        secondaryHref="/demos"
+        secondaryLabel="Try industry dashboards"
       />
       <div className="mx-auto max-w-7xl space-y-16 px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
       <div className="space-y-16">
+        {projects.length === 0 && <div className="premium-card rounded-2xl p-7"><h2 className="font-heading text-xl font-semibold">No published portfolio examples</h2><p className="mt-3 text-sm">The interactive fictional industry dashboards remain available.</p></div>}
         {projects.map((p, index) => (
           <article key={p.id} className="border-t border-[#1B1718] pt-5">
             <div className="grid gap-8 lg:grid-cols-[240px_1fr]">

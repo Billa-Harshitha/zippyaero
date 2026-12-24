@@ -9,6 +9,7 @@ import { ZippyLogo } from "@/components/brand/ZippyLogo";
 const NAV_LINKS = [
   { href: "/services", label: "Services" },
   { href: "/solutions", label: "Industries" },
+  { href: "/demos", label: "Demos" },
   { href: "/ai-automation", label: "AI & Automation" },
   { href: "/products", label: "Website Factory" },
   { href: "/work", label: "Portfolio" },
@@ -43,7 +44,7 @@ export function SiteHeader({ dashboardHref }: { dashboardHref?: string | null })
               <Link
                 key={item.href}
                 href={item.href}
-                className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A46A] ${
+                className={`rounded-lg px-2 py-2 text-sm font-medium transition-colors 2xl:px-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A46A] ${
                   active
                     ? onHomepage
                       ? "bg-white/10 text-[#F8F2E8]"

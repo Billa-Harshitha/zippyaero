@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, FileText, FolderKanban, LifeBuoy, MessageSquare, Upload } from "lucide-react";
+import { MAX_PROJECT_FILE_BYTES, PROJECT_FILE_LIMIT_LABEL } from "@/lib/security/upload-limits";
 import type {
   BusinessRecord,
   ProjectFile,
@@ -101,6 +102,10 @@ export function PortalClient({
   async function uploadSafeFile(projectId: string) {
     const selectedFile = selectedFiles[projectId];
     if (!selectedFile) return;
+    if (selectedFile.size > MAX_PROJECT_FILE_BYTES) {
+      setFeedback(`Choose a file smaller than ${PROJECT_FILE_LIMIT_LABEL}.`);
+      return;
+    }
     setFeedback(null);
     const form = new FormData();
     form.set("file", selectedFile);
@@ -234,6 +239,7 @@ export function PortalClient({
               {canMutate && (
                 <div className="mt-4 border-t border-[#1B1718]/10 pt-4">
                   <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.zip,.txt" onChange={(event) => setSelectedFiles((previous) => ({ ...previous, [firstProject.id]: event.target.files?.[0] ?? null }))} className="block w-full text-xs file:mr-2 file:rounded-full file:border-0 file:bg-[#E8E1D4] file:px-3 file:py-2 file:text-xs file:text-[#1B1718]" />
+                  <p className="mt-2 text-xs text-[#70666A]">Private documents only. Limit: {PROJECT_FILE_LIMIT_LABEL} per file.</p>
                   <button type="button" onClick={() => uploadSafeFile(firstProject.id)} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#4A1025] px-4 py-2.5 text-xs font-semibold text-[#F7F3EA]"><Upload className="h-4 w-4" />Upload document</button>
                 </div>
               )}

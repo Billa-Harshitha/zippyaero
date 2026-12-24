@@ -33,7 +33,7 @@ export default async function ProductsPage() {
         secondaryLabel="Browse industries"
       />
       <div className="mx-auto max-w-7xl space-y-12 px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
-        <TemplateStudioPreview templates={templates} canSaveConfig={canSave} />
+        {templates.length ? <TemplateStudioPreview templates={templates} canSaveConfig={canSave} /> : <div className="premium-card rounded-2xl p-7"><h2 className="font-heading text-xl font-semibold">Template catalog unavailable</h2><p className="mt-3 text-sm">No published templates are available right now. Try the industry dashboard demonstrations from the navigation.</p></div>}
       </div>
       <PublicCtaBand
         title="Move from template preview to a managed launch."

@@ -34,7 +34,7 @@ export const LeadUpdateSchema = z.object({
     .enum(["new", "contacted", "qualified", "proposal", "negotiation", "converted", "lost"])
     .optional(),
   assignedTo: z.string().optional().nullable(),
-  nextFollowUpAt: z.string().optional().nullable(),
+  nextFollowUpAt: z.iso.datetime({ offset: true }).optional().nullable(),
   note: z.string().trim().min(1).max(2000).optional(),
 });
 

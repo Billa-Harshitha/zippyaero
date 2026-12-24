@@ -1,6 +1,18 @@
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getLocalStore } from "@/lib/data/local-store";
+import { SEED_SERVICES, SEED_PORTFOLIO, SEED_TEMPLATES } from "@/lib/data/seed-data";
+
+// This is an intentional public showcase, not a recovery path for a live
+// database. No mutable local data or unapproved package prices are read here.
+function publicPreviewEnabled(): boolean {
+  return process.env.ZIPPYAERO_PUBLIC_PREVIEW === "true"
+    && !isSupabaseConfigured();
+}
+
+function localSandboxEnabled(): boolean {
+  return process.env.NODE_ENV !== "production" && !isSupabaseConfigured();
+}
 import type {
   PortfolioProject,
   PricingPackage,
@@ -12,12 +24,12 @@ export async function getPublicServices(): Promise<ServiceItem[]> {
   if (isSupabaseConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("services")
         .select("*")
         .eq("is_active", true)
         .order("sort_order", { ascending: true });
-      if (data && data.length > 0) {
+      if (!error && data) {
         return data.map((s) => ({
           id: s.id,
           slug: s.slug,
@@ -33,19 +45,22 @@ export async function getPublicServices(): Promise<ServiceItem[]> {
       }
     }
   }
-  return getLocalStore().services.filter((s) => s.isActive);
+  if (isSupabaseConfigured()) return [];
+  if (localSandboxEnabled()) return getLocalStore().services.filter((s) => s.isActive);
+  if (publicPreviewEnabled()) return SEED_SERVICES.filter((s) => s.isActive);
+  return [];
 }
 
 export async function getPublicPricingPackages(): Promise<PricingPackage[]> {
   if (isSupabaseConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("pricing_packages")
         .select("*")
         .eq("is_active", true)
         .order("sort_order", { ascending: true });
-      if (data && data.length > 0) {
+      if (!error && data) {
         return data.map((p) => ({
           id: p.id,
           slug: p.slug,
@@ -64,19 +79,23 @@ export async function getPublicPricingPackages(): Promise<PricingPackage[]> {
       }
     }
   }
-  return getLocalStore().pricingPackages.filter((p) => p.isActive);
+  if (isSupabaseConfigured()) return [];
+  if (localSandboxEnabled()) return getLocalStore().pricingPackages.filter((p) => p.isActive);
+  // Preview deployments cannot imply that bundled illustrative prices
+  // are current commercial offers.
+  return [];
 }
 
 export async function getPublicPortfolio(): Promise<PortfolioProject[]> {
   if (isSupabaseConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("portfolio_projects")
         .select("*")
         .eq("is_published", true)
         .order("sort_order", { ascending: true });
-      if (data && data.length > 0) {
+      if (!error && data) {
         return data.map((item) => ({
           id: item.id,
           slug: item.slug,
@@ -93,18 +112,21 @@ export async function getPublicPortfolio(): Promise<PortfolioProject[]> {
       }
     }
   }
-  return getLocalStore().portfolioProjects.filter((p) => p.isPublished);
+  if (isSupabaseConfigured()) return [];
+  if (localSandboxEnabled()) return getLocalStore().portfolioProjects.filter((p) => p.isPublished);
+  if (publicPreviewEnabled()) return SEED_PORTFOLIO.filter((p) => p.isPublished && p.isDemonstration);
+  return [];
 }
 
 export async function getPublicTemplates(): Promise<WebsiteTemplate[]> {
   if (isSupabaseConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("website_templates")
         .select("*")
         .eq("status", "ready");
-      if (data && data.length > 0) {
+      if (!error && data) {
         return data.map((t) => ({
           id: t.id,
           slug: t.slug,
@@ -121,5 +143,8 @@ export async function getPublicTemplates(): Promise<WebsiteTemplate[]> {
       }
     }
   }
-  return getLocalStore().templates.filter((t) => t.status === "ready");
+  if (isSupabaseConfigured()) return [];
+  if (localSandboxEnabled()) return getLocalStore().templates.filter((t) => t.status === "ready");
+  if (publicPreviewEnabled()) return SEED_TEMPLATES.filter((t) => t.status === "ready");
+  return [];
 }

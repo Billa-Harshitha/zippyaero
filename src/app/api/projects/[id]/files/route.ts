@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
 import { canAccessProjectAsStaff } from "@/lib/security/rbac";
+import { MAX_PROJECT_FILE_BYTES, MAX_PROJECT_MULTIPART_BYTES, PROJECT_FILE_LIMIT_LABEL } from "@/lib/security/upload-limits";
 import { validateUploadedFileHeader } from "@/lib/security/rate-limit";
 import { appendAuditLog, getLocalStore } from "@/lib/data/local-store";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -12,7 +13,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 const RegisterFileSchema = z.object({
   fileName: z.string().trim().min(1).max(160),
   mimeType: z.string().trim().min(3).max(100),
-  sizeBytes: z.number().int().min(1).max(52_428_800),
+  sizeBytes: z.number().int().min(1).max(MAX_PROJECT_FILE_BYTES),
   visibility: z.enum(["shared_with_client", "internal_only"]).default("shared_with_client"),
   headerBase64: z.string().optional(),
 });
@@ -74,7 +75,9 @@ export async function GET(
     if (error || !data?.signedUrl) {
       return NextResponse.json({ error: "Could not create download URL" }, { status: 400 });
     }
-    return NextResponse.redirect(data.signedUrl);
+    const response = NextResponse.redirect(data.signedUrl);
+    response.headers.set("Cache-Control", "private, no-store, max-age=0");
+    return response;
   }
 
   const store = getLocalStore();
@@ -134,16 +137,16 @@ export async function POST(
   const contentType = request.headers.get("content-type") ?? "";
 
   const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > 52_700_000) {
-    return NextResponse.json({ error: "File upload exceeds the 50 MB limit." }, { status: 413 });
+  if (Number.isFinite(contentLength) && contentLength > MAX_PROJECT_MULTIPART_BYTES) {
+    return NextResponse.json({ error: `File upload exceeds the ${PROJECT_FILE_LIMIT_LABEL} limit.` }, { status: 413 });
   }
 
   if (contentType.toLowerCase().startsWith("multipart/form-data")) {
     let form: FormData;
     try {
-      const boundedBody = await readLimitedBlob(request, 52_700_000);
+      const boundedBody = await readLimitedBlob(request, MAX_PROJECT_MULTIPART_BYTES);
       if (!boundedBody) {
-        return NextResponse.json({ error: "File upload exceeds the 50 MB limit." }, { status: 413 });
+        return NextResponse.json({ error: `File upload exceeds the ${PROJECT_FILE_LIMIT_LABEL} limit.` }, { status: 413 });
       }
       form = await new Response(boundedBody, {
         headers: { "Content-Type": contentType },
@@ -170,6 +173,9 @@ export async function POST(
     return NextResponse.json({ error: "A valid file is required." }, { status: 400 });
   }
 
+  if (uploadedFile.size > MAX_PROJECT_FILE_BYTES) {
+    return NextResponse.json({ error: `File upload exceeds the ${PROJECT_FILE_LIMIT_LABEL} limit.` }, { status: 413 });
+  }
   const parsed = RegisterFileSchema.safeParse(parsedInput);
   if (!parsed.success) {
     return NextResponse.json(

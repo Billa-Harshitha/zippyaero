@@ -41,6 +41,7 @@ export function SiteFooter() {
             <ul className="mt-4 space-y-2.5 text-sm text-[#d1cdbc]">
               <li><Link href="/services" className="hover:text-[#C8A46A]">Services</Link></li>
               <li><Link href="/solutions" className="hover:text-[#C8A46A]">Industries</Link></li>
+              <li><Link href="/demos" className="hover:text-[#C8A46A]">Interactive demos</Link></li>
               <li><Link href="/ai-automation" className="hover:text-[#C8A46A]">AI & Automation</Link></li>
               <li><Link href="/products" className="hover:text-[#C8A46A]">Website Factory</Link></li>
             </ul>

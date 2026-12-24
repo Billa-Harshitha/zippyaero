@@ -3,14 +3,11 @@ import { createServerClient } from "@supabase/ssr";
 import { getSupabasePublicEnv, isSupabaseConfigured } from "@/lib/supabase/env";
 
 /**
- * Netlify compatibility note:
- * Next.js 16 renamed Proxy to proxy.ts and defaults it to the Node.js runtime.
- * The current Netlify OpenNext adapter has a packaging issue with Node.js Proxy
- * runtime chunks. Keep the legacy middleware.ts convention temporarily so this
- * session-refresh adapter runs in the Edge runtime supported by Netlify.
- * Next.js still supports middleware.ts in 16.x, although it is deprecated.
+ * Session refresh only. Authorization remains in each protected server page
+ * and API handler and in Supabase RLS; the proxy is not an authorization gate.
+ * AWS Amplify Gen 3 supports this Next.js 16.2+ Node.js proxy convention.
  */
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (!isSupabaseConfigured()) {
     return NextResponse.next({ request });
   }

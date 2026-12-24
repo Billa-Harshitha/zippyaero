@@ -19,9 +19,9 @@ export default async function PricingPage() {
     <div className="public-content">
       <PublicPageHero
         variant="catalog"
-        eyebrow="USD package estimates"
+        eyebrow={packages.length ? "USD package estimates" : "Scope-specific pricing"}
         title={<>Clear starting points, tailored to your scope.</>}
-        description="Explore Basic, Standard, Premium, and Custom scopes. Final pricing follows a focused technical and commercial discovery process."
+        description={packages.length ? "Explore Basic, Standard, Premium, and Custom scopes. Final pricing follows a focused technical and commercial discovery process." : "No public package estimates are currently available. Pricing is determined by the scope and commercial discovery process."}
         primaryHref="/contact"
         primaryLabel="Request a quote"
         secondaryHref="/services"
@@ -39,6 +39,7 @@ export default async function PricingPage() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+        {packages.length === 0 && <div className="glass-panel rounded-2xl p-7 md:col-span-2 lg:col-span-4"><h2 className="font-heading text-2xl font-semibold">Custom quote only</h2><p className="mt-3 text-sm">No approved public prices are available in this view. A quote is subject to scope and commercial review.</p></div>}
         {packages.map((pkg) => (
           <div
             key={pkg.id}

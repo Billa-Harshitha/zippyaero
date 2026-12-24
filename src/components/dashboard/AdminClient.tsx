@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { UserCheck, FolderKanban, LifeBuoy, BarChart3, Search } from "lucide-react";
+import { crmMetrics, filterCrmLeads, followUpInputValue, followUpIsoValue, followUpState, LEAD_STAGES, type LeadQueue } from "@/lib/data/crm-metrics";
 import type {
   BusinessRecord,
   LeadNote,
@@ -33,10 +34,22 @@ export function AdminClient({
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"crm" | "projects" | "tickets" | "analytics">("crm");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<LeadStatus | "all">("all");
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [queue, setQueue] = useState<LeadQueue>("all");
+  const [now, setNow] = useState(() => Date.now());
+  const [followUpInput, setFollowUpInput] = useState<Record<string, string>>({});
+  const lock = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, startTransition] = useTransition();
+  const pending = saving || refreshing;
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [search, setSearch] = useState("");
   const [noteInput, setNoteInput] = useState<Record<string, string>>({});
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
 
   const [newTaskProjectId, setNewTaskProjectId] = useState(projects[0]?.id ?? "");
   const [newTaskTitle, setNewTaskTitle] = useState("");
@@ -45,90 +58,81 @@ export function AdminClient({
   const [newProjBizId, setNewProjBizId] = useState(businesses[0]?.id ?? "");
   const [newProjTitle, setNewProjTitle] = useState("");
 
-  const filteredLeads = leads.filter((l) => {
-    const matchesStatus = statusFilter === "all" || l.status === statusFilter;
-    const q = search.trim().toLowerCase();
-    const matchesQuery =
-      !q ||
-      l.fullName.toLowerCase().includes(q) ||
-      l.email.toLowerCase().includes(q) ||
-      (l.businessName ?? "").toLowerCase().includes(q) ||
-      l.requiredService.toLowerCase().includes(q);
-    return matchesStatus && matchesQuery;
-  });
+  const metrics = crmMetrics(leads, now);
+  const filteredLeads = filterCrmLeads(leads, { search, status: statusFilter, assignee: assigneeFilter, queue }, now);
+  const clearFilters = () => {
+    setSearch(""); setStatusFilter("all"); setAssigneeFilter("all"); setQueue("all");
+  };
 
-  async function updateLead(leadId: string, payload: Record<string, unknown>) {
+  async function mutate(url: string, method: string, payload: Record<string, unknown>, message: string) {
+    if (lock.current || pending) return false;
+    lock.current = true;
+    setSaving(true);
     setFeedback(null);
-    const res = await fetch(`/api/admin/leads/${leadId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json();
-    setFeedback(res.ok ? "Lead updated." : json.error ?? "Failed to update lead.");
-    if (res.ok) router.refresh();
+    try {
+      const res = await fetch(url, {
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok !== true) {
+        setFeedback({ message: typeof json?.error === "string" ? json.error : "Could not save. Please try again.", error: true });
+        return false;
+      }
+      setFeedback({ message, error: false });
+      startTransition(() => router.refresh());
+      return true;
+    } catch {
+      setFeedback({ message: "Connection interrupted. Your drafts are retained. Refresh and check the record before retrying.", error: true });
+      return false;
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
   }
 
-  async function convertLead(leadId: string) {
-    setFeedback(null);
-    const res = await fetch(`/api/admin/leads/${leadId}/convert`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ createProject: true }),
-    });
-    const json = await res.json();
-    setFeedback(
-      res.ok
-        ? `Lead converted (Business ID: ${json.result?.businessId ?? "linked"}).`
-        : json.error ?? "Conversion failed."
-    );
-    if (res.ok) router.refresh();
+  function updateLead(leadId: string, payload: Record<string, unknown>) {
+    return mutate(`/api/admin/leads/${encodeURIComponent(leadId)}`, "PATCH", payload, "Lead updated.");
+  }
+
+  function convertLead(leadId: string) {
+    return mutate(`/api/admin/leads/${encodeURIComponent(leadId)}/convert`, "POST", { createProject: true }, "Lead converted to customer and project.");
   }
 
   async function createProject(e: React.FormEvent) {
     e.preventDefault();
     if (!newProjBizId || !newProjTitle.trim()) return;
-    const res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        businessId: newProjBizId,
-        title: newProjTitle,
-        projectType: "custom",
-      }),
-    });
-    const json = await res.json();
-    setFeedback(res.ok ? `Project ${json.project?.projectCode ?? ""} created.` : json.error);
-    if (res.ok) {
-      setNewProjTitle("");
-      router.refresh();
-    }
+    const saved = await mutate("/api/projects", "POST", {
+      businessId: newProjBizId, title: newProjTitle, projectType: "custom",
+    }, "Project created.");
+    if (saved) setNewProjTitle("");
   }
 
   async function createTask(e: React.FormEvent) {
     e.preventDefault();
     if (!newTaskProjectId || !newTaskTitle.trim()) return;
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        projectId: newTaskProjectId,
-        assignedTo: newTaskAssignee || undefined,
-        title: newTaskTitle,
-        priority: "medium",
-      }),
-    });
-    const json = await res.json();
-    setFeedback(res.ok ? "Task created and assigned." : json.error);
-    if (res.ok) {
-      setNewTaskTitle("");
-      router.refresh();
+    const saved = await mutate("/api/tasks", "POST", {
+      projectId: newTaskProjectId, assignedTo: newTaskAssignee || undefined, title: newTaskTitle, priority: "medium",
+    }, "Task created.");
+    if (saved) setNewTaskTitle("");
+  }
+
+  async function saveFollowUp(lead: LeadRecord) {
+    const input = followUpInput[lead.id] ?? followUpInputValue(lead.nextFollowUpAt);
+    const nextFollowUpAt = followUpIsoValue(input);
+    if (input && !nextFollowUpAt) {
+      setFeedback({ message: "Choose a valid follow-up date and time.", error: true });
+      return;
+    }
+    if (await updateLead(lead.id, { nextFollowUpAt })) {
+      setFollowUpInput((previous) => {
+        const next = { ...previous }; delete next[lead.id]; return next;
+      });
     }
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-6" aria-busy={pending}>
+      <div className="flex flex-wrap gap-2" aria-label="Workspace views">
         {[
           { id: "crm", label: `CRM Leads (${leads.length})`, icon: UserCheck },
           { id: "projects", label: `Projects & Tasks (${projects.length})`, icon: FolderKanban },
@@ -141,6 +145,7 @@ export function AdminClient({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id as typeof tab)}
+              aria-pressed={tab === item.id}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold ${
                 tab === item.id
                   ? "bg-[#8B5CF6] text-white"
@@ -154,31 +159,47 @@ export function AdminClient({
         })}
       </div>
 
+      {pending && <p role="status" className="text-sm text-[#70666A]">Saving and refreshing workspace…</p>}
       {feedback && (
-        <div className="rounded-xl border border-[#43E8F5]/40 bg-[#43E8F5]/10 px-4 py-2.5 text-xs text-[#EAF1FF]">
-          {feedback}
+        <div role={feedback.error ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm ${feedback.error ? "border-[#D94712]/35 bg-[#FFF4F0] text-[#8A2716]" : "border-[#C8A46A]/50 bg-[#F7F3EA] text-[#4A1025]"}`}>
+          {feedback.message}
         </div>
       )}
 
       {tab === "crm" && (
         <div className="space-y-4">
+          <section aria-label="CRM follow-up overview" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              { label: "Open leads", value: metrics.open, filter: "open" as const },
+              { label: "Follow-up due", value: metrics.due, filter: "due" as const },
+              { label: "No follow-up set", value: metrics.unscheduled, filter: "unscheduled" as const },
+              { label: "Upcoming follow-up", value: metrics.upcoming, filter: "upcoming" as const },
+            ].map((item) => (
+              <button key={item.label} type="button" aria-pressed={queue === item.filter} onClick={() => { clearFilters(); setQueue(item.filter); }} className={`rounded-2xl border p-4 text-left transition-colors ${queue === item.filter ? "border-[#C8A46A] bg-[#F7F3EA]" : "border-[#4A1025]/12 bg-white/60 hover:border-[#C8A46A]"}`}>
+                <span className="block text-xs font-semibold text-[#70666A]">{item.label}</span>
+                <span className="block mt-1 text-3xl font-heading font-bold text-[#4A1025]">{item.value}</span>
+              </button>
+            ))}
+          </section>
           <div className="glass-panel rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between">
-            <div className="relative flex-1 min-w-[220px]">
+            <div className="relative min-w-0 basis-full grow sm:basis-[220px]">
               <Search className="h-4 w-4 text-[#A1AAB8] absolute left-3 top-2.5" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search leads by name, email, business, service..."
+                aria-label="Search leads"
+                placeholder="Search name, email, phone, business…"
                 className="w-full rounded-xl border border-white/10 bg-[#070910] pl-9 pr-3 py-2 text-xs text-[#EAF1FF]"
               />
             </div>
             <select
+              aria-label="Filter by lead status"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => setStatusFilter(e.target.value as LeadStatus | "all")}
               className="rounded-xl border border-white/10 bg-[#070910] px-3 py-2 text-xs text-[#EAF1FF]"
             >
               <option value="all">All Statuses</option>
-              {["new", "contacted", "qualified", "proposal", "negotiation", "converted", "lost"].map(
+              {LEAD_STAGES.map(
                 (st) => (
                   <option key={st} value={st}>
                     {st}
@@ -186,11 +207,25 @@ export function AdminClient({
                 )
               )}
             </select>
+            <select aria-label="Filter by assignee" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} className="rounded-xl border border-white/10 bg-[#070910] px-3 py-2 text-xs text-[#EAF1FF]">
+              <option value="all">All assignees</option>
+              <option value="unassigned">Unassigned</option>
+              {staffUsers.map((staff) => <option key={staff.id} value={staff.id}>{staff.fullName}</option>)}
+            </select>
+            <select aria-label="Filter by follow-up" value={queue} onChange={(e) => setQueue(e.target.value as LeadQueue)} className="rounded-xl border border-white/10 bg-[#070910] px-3 py-2 text-xs text-[#EAF1FF]">
+              <option value="all">All follow-ups</option>
+              <option value="open">Open leads</option>
+              <option value="due">Due / overdue</option>
+              <option value="unscheduled">No date set</option>
+              <option value="upcoming">Upcoming</option>
+            </select>
+            <button type="button" onClick={clearFilters} className="rounded-lg border border-[#C8A46A]/50 px-3 py-2 text-xs font-semibold text-[#4A1025]">Clear filters</button>
           </div>
+          <p className="text-xs font-semibold text-[#70666A]" aria-live="polite">Showing {filteredLeads.length} of {leads.length} leads</p>
 
           {filteredLeads.length === 0 ? (
             <div className="glass-panel rounded-2xl p-8 text-center text-sm text-[#A1AAB8]">
-              No matching leads found.
+              {leads.length ? "No matching leads. Clear filters to view every lead." : "No leads yet. New enquiries will appear here."}
             </div>
           ) : (
             <div className="space-y-4">
@@ -215,14 +250,15 @@ export function AdminClient({
 
                       <div className="flex flex-wrap items-center gap-2">
                         <select
-                          aria-label="Update lead status"
+                          aria-label={`Update status for ${lead.fullName}`}
+                          disabled={pending}
                           value={lead.status}
                           onChange={(e) =>
                             updateLead(lead.id, { status: e.target.value as LeadStatus })
                           }
                           className="rounded-lg border border-white/10 bg-[#070910] px-2.5 py-1.5 text-xs text-[#EAF1FF]"
                         >
-                          {["new", "contacted", "qualified", "proposal", "negotiation", "converted", "lost"].map(
+                          {LEAD_STAGES.map(
                             (st) => (
                               <option key={st} value={st}>
                                 {st}
@@ -232,7 +268,8 @@ export function AdminClient({
                         </select>
 
                         <select
-                          aria-label="Assign lead to staff"
+                          aria-label={`Assign ${lead.fullName} to staff`}
+                          disabled={pending}
                           value={lead.assignedTo ?? ""}
                           onChange={(e) =>
                             updateLead(lead.id, { assignedTo: e.target.value || null })
@@ -250,8 +287,9 @@ export function AdminClient({
                         {lead.status !== "converted" && (
                           <button
                             type="button"
-                            onClick={() => convertLead(lead.id)}
-                            className="rounded-lg bg-gradient-to-r from-[#8B5CF6] to-[#43E8F5] px-3 py-1.5 text-xs font-semibold text-[#070910]"
+                            disabled={pending}
+                            onClick={() => { if (window.confirm(`Convert ${lead.fullName} to a customer and create a project?`)) void convertLead(lead.id); }}
+                            className="rounded-lg bg-[#4A1025] px-3 py-2 text-xs font-semibold text-[#F7F3EA] disabled:opacity-40"
                           >
                             Convert to Customer &amp; Project
                           </button>
@@ -264,30 +302,44 @@ export function AdminClient({
                       {lead.projectDescription}
                     </p>
 
+                    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-[#C8A46A]/35 p-3">
+                      <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-[#70666A]">
+                        Next follow-up (UTC)
+                        <input type="datetime-local" disabled={pending} value={followUpInput[lead.id] ?? followUpInputValue(lead.nextFollowUpAt)} onChange={(e) => setFollowUpInput((prev) => ({ ...prev, [lead.id]: e.target.value }))}
+                          className="min-w-0 rounded-lg border border-[#4A1025]/20 bg-[#F7F3EA] p-2 text-[#4A1025]" />
+                      </label>
+                      <span className={`rounded-full px-3 py-2 text-xs font-semibold ${followUpState(lead, now) === "due" ? "bg-[#FFF4F0] text-[#8A2716]" : "bg-[#F7F3EA] text-[#4A1025]"}`}>
+                        {({ due: "Due", unscheduled: "Unscheduled", upcoming: "Upcoming", closed: "Closed lead" })[followUpState(lead, now)]}
+                      </span>
+                      <button type="button" disabled={pending || followUpInput[lead.id] === undefined || followUpInput[lead.id] === followUpInputValue(lead.nextFollowUpAt)} onClick={() => void saveFollowUp(lead)} className="rounded-lg bg-[#4A1025] px-3 py-2 text-xs font-semibold text-[#F7F3EA] disabled:opacity-40">Save follow-up</button>
+                    </div>
                     <div className="space-y-2">
                       {notes.map((n) => (
                         <div key={n.id} className="text-xs text-[#A1AAB8] border-l-2 border-[#8B5CF6] pl-3">
                           <span className="font-semibold text-[#EAF1FF]">{n.authorName}:</span> {n.body}
                         </div>
                       ))}
-                      <div className="flex gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2 pt-1">
                         <input
+                          aria-label={`Internal note for ${lead.fullName}`}
                           value={noteInput[lead.id] ?? ""}
+                          maxLength={2000}
+                          disabled={pending}
                           onChange={(e) =>
                             setNoteInput((prev) => ({ ...prev, [lead.id]: e.target.value }))
                           }
                           placeholder="Add internal CRM note..."
-                          className="flex-1 rounded-lg border border-white/10 bg-[#070910] px-3 py-1.5 text-xs text-[#EAF1FF]"
+                          className="min-w-[12rem] flex-1 rounded-lg border border-white/10 bg-[#070910] px-3 py-1.5 text-xs text-[#EAF1FF]"
                         />
                         <button
                           type="button"
-                          onClick={() => {
+                          disabled={pending || !noteInput[lead.id]?.trim()}
+                          onClick={async () => {
                             const txt = noteInput[lead.id]?.trim();
                             if (!txt) return;
-                            updateLead(lead.id, { note: txt });
-                            setNoteInput((prev) => ({ ...prev, [lead.id]: "" }));
+                            if (await updateLead(lead.id, { note: txt })) setNoteInput((prev) => ({ ...prev, [lead.id]: "" }));
                           }}
-                          className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#EAF1FF] hover:border-[#43E8F5]"
+                          className="rounded-lg border border-[#C8A46A]/70 px-3 py-2 text-xs font-semibold text-[#4A1025] hover:border-[#C8A46A] disabled:opacity-40"
                         >
                           Add Note
                         </button>
@@ -307,6 +359,8 @@ export function AdminClient({
             <form onSubmit={createProject} className="glass-panel rounded-2xl p-5 space-y-3">
               <h3 className="font-heading text-base font-bold text-[#EAF1FF]">Create New Project</h3>
               <select
+                aria-label="Project business"
+                disabled={pending}
                 value={newProjBizId}
                 onChange={(e) => setNewProjBizId(e.target.value)}
                 className="w-full rounded-lg border border-white/10 bg-[#070910] px-3 py-2 text-xs text-[#EAF1FF]"
@@ -319,6 +373,8 @@ export function AdminClient({
               </select>
               <input
                 required
+                aria-label="Project title"
+                disabled={pending}
                 value={newProjTitle}
                 onChange={(e) => setNewProjTitle(e.target.value)}
                 placeholder="Project title"
@@ -326,7 +382,8 @@ export function AdminClient({
               />
               <button
                 type="submit"
-                className="w-full rounded-lg bg-[#8B5CF6] px-4 py-2 text-xs font-semibold text-white"
+                disabled={pending || !newProjBizId || !newProjTitle.trim()}
+                className="w-full disabled:opacity-40 rounded-lg bg-[#8B5CF6] px-4 py-2 text-xs font-semibold text-white"
               >
                 Create Project
               </button>
@@ -335,6 +392,8 @@ export function AdminClient({
             <form onSubmit={createTask} className="glass-panel rounded-2xl p-5 space-y-3">
               <h3 className="font-heading text-base font-bold text-[#EAF1FF]">Assign Staff Task</h3>
               <select
+                aria-label="Task project"
+                disabled={pending}
                 value={newTaskProjectId}
                 onChange={(e) => setNewTaskProjectId(e.target.value)}
                 className="w-full rounded-lg border border-white/10 bg-[#070910] px-3 py-2 text-xs text-[#EAF1FF]"
@@ -346,10 +405,13 @@ export function AdminClient({
                 ))}
               </select>
               <select
+                aria-label="Task assignee"
+                disabled={pending}
                 value={newTaskAssignee}
                 onChange={(e) => setNewTaskAssignee(e.target.value)}
                 className="w-full rounded-lg border border-white/10 bg-[#070910] px-3 py-2 text-xs text-[#EAF1FF]"
               >
+                <option value="">Unassigned</option>
                 {staffUsers.map((u) => (
                   <option key={u.id} value={u.id}>
                     Assign to: {u.fullName}
@@ -358,6 +420,8 @@ export function AdminClient({
               </select>
               <input
                 required
+                aria-label="Task title"
+                disabled={pending}
                 value={newTaskTitle}
                 onChange={(e) => setNewTaskTitle(e.target.value)}
                 placeholder="Task title"
@@ -365,7 +429,8 @@ export function AdminClient({
               />
               <button
                 type="submit"
-                className="w-full rounded-lg border border-[#43E8F5]/50 bg-[#43E8F5]/10 px-4 py-2 text-xs font-semibold text-[#43E8F5]"
+                disabled={pending || !newTaskProjectId || !newTaskTitle.trim()}
+                className="w-full disabled:opacity-40 rounded-lg border border-[#43E8F5]/50 bg-[#43E8F5]/10 px-4 py-2 text-xs font-semibold text-[#43E8F5]"
               >
                 Create &amp; Assign Task
               </button>
@@ -373,6 +438,7 @@ export function AdminClient({
           </div>
 
           <div className="space-y-4 lg:col-span-7">
+            {projects.length === 0 && <p className="glass-panel rounded-2xl p-6 text-sm text-[#70666A]">No projects yet. Create a project once a business is available.</p>}
             {projects.map((p) => {
               const pTasks = tasks.filter((t) => t.projectId === p.id);
               return (
@@ -414,6 +480,7 @@ export function AdminClient({
 
       {tab === "tickets" && (
         <div className="space-y-3">
+          {tickets.length === 0 && <p className="glass-panel rounded-2xl p-6 text-sm text-[#70666A]">No support tickets found.</p>}
           {tickets.map((t) => (
             <div key={t.id} className="glass-panel rounded-2xl p-5 flex items-center justify-between">
               <div>
@@ -432,19 +499,38 @@ export function AdminClient({
       )}
 
       {tab === "analytics" && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { label: "Total Leads", value: leads.length },
-            { label: "Qualified Leads", value: leads.filter((l) => l.status === "qualified").length },
-            { label: "Converted Customers", value: leads.filter((l) => l.status === "converted").length },
-            { label: "Active Businesses", value: businesses.length },
-          ].map((stat) => (
-            <div key={stat.label} className="glass-panel rounded-2xl p-5">
-              <p className="font-mono-tech text-[11px] uppercase text-[#A1AAB8]">{stat.label}</p>
-              <p className="mt-2 font-heading text-3xl font-bold text-[#43E8F5]">{stat.value}</p>
+        <section className="space-y-5" aria-label="Pipeline analytics">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { label: "Total leads", value: metrics.total },
+              { label: "Open leads", value: metrics.open },
+              { label: "Closed-deal win rate", value: metrics.closedWinRate === null ? "—" : `${metrics.closedWinRate}%` },
+              { label: "Unassigned open leads", value: metrics.unassigned },
+            ].map((stat) => (
+              <div key={stat.label} className="glass-panel rounded-2xl p-5">
+                <p className="text-xs font-semibold text-[#70666A]">{stat.label}</p>
+                <p className="mt-2 font-heading text-3xl font-bold text-[#4A1025]">{stat.value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="glass-panel rounded-2xl p-5 space-y-4">
+            <div>
+              <h2 className="font-heading text-lg font-bold text-[#4A1025]">Lead pipeline</h2>
+              <p className="text-xs text-[#70666A]">Live counts from the leads available in this workspace. Win rate = converted ÷ (converted + lost).</p>
             </div>
-          ))}
-        </div>
+            {metrics.total === 0 && <p className="text-sm text-[#70666A]">No lead data available.</p>}
+            {LEAD_STAGES.map((stage) => {
+              const value = metrics.stages[stage];
+              const percent = metrics.total ? (value / metrics.total) * 100 : 0;
+              return (
+                <button key={stage} type="button" onClick={() => { clearFilters(); setStatusFilter(stage); setTab("crm"); }} className="group block w-full rounded-lg px-2 py-1 text-left hover:bg-[#F7F3EA]">
+                  <span className="flex justify-between items-center text-sm text-[#4A1025]"><span className="capitalize">{stage}</span><span>{value}</span></span>
+                  <span className="mt-1 block h-2 rounded-full bg-[#C8A46A]/20"><span className="block h-full rounded-full bg-[#4A1025]" style={{ width: `${percent}%` }} /></span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
     </div>
   );
