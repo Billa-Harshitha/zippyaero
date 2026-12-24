@@ -44,6 +44,19 @@ html {
   color: var(--muted);
 }
 
+/* Dark CTA sections must override the public page's light-surface text defaults. */
+.public-content .za-public-cta-band h2 {
+  color: var(--porcelain);
+}
+
+.public-content .za-public-cta-band p {
+  color: #e0d5c5;
+}
+
+.public-content .za-public-cta-band .za-public-cta-kicker {
+  color: var(--champagne);
+}
+
 .public-content .glass-panel,
 .public-content .premium-card {
   background: rgba(250, 247, 239, 0.72);

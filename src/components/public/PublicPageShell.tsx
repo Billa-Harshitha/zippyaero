@@ -73,10 +73,10 @@ export function PublicCtaBand({
   label?: string;
 }) {
   return (
-    <section className="bg-[#2A1721] text-[#F8F2E8]">
+    <section className="za-public-cta-band bg-[#2A1721] text-[#F8F2E8]">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-16 sm:px-6 lg:grid-cols-[1fr_auto] lg:items-end lg:px-8 lg:py-20">
         <div>
-          <p className="font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#C8A46A]">
+          <p className="za-public-cta-kicker font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#C8A46A]">
             Next move
           </p>
           <h2 className="mt-4 max-w-4xl font-heading text-4xl leading-[0.95] tracking-[-0.055em] sm:text-6xl">
