@@ -1,5 +1,6 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
-import { getCurrentSession } from "@/lib/auth/session";
+import { getCurrentSession, publicSessionUser } from "@/lib/auth/session";
 import { canAssignPrivilegedRole } from "@/lib/security/rbac";
 import { RoleChangeSchema } from "@/lib/validation/schemas";
 import { appendAuditLog, getLocalStore } from "@/lib/data/local-store";
@@ -17,12 +18,9 @@ export async function PATCH(request: Request) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = RoleChangeSchema.safeParse(body);
   if (!parsed.success) {
@@ -35,10 +33,10 @@ export async function PATCH(request: Request) {
   // Prevent locking out the sole super_admin via self-demotion accidentally
   if (
     parsed.data.targetUserId === session.user.id &&
-    !parsed.data.roles.includes("super_admin")
+    (!parsed.data.roles.includes("super_admin") || (parsed.data.accountStatus && parsed.data.accountStatus !== "active"))
   ) {
     return NextResponse.json(
-      { error: "Super Admin cannot remove their own super_admin role in this session." },
+      { error: "Super Admin cannot remove their own privileged access or suspend their own account." },
       { status: 400 }
     );
   }
@@ -47,31 +45,17 @@ export async function PATCH(request: Request) {
     const admin = createSupabaseAdminClient();
     if (!admin) return NextResponse.json({ error: "Admin client unavailable" }, { status: 503 });
 
-    await admin.from("user_roles").delete().eq("user_id", parsed.data.targetUserId);
-    const { error: insertErr } = await admin.from("user_roles").insert(
-      parsed.data.roles.map((role) => ({
-        user_id: parsed.data.targetUserId,
-        role,
-        granted_by: session.user.id,
-      }))
-    );
-    if (insertErr) {
-      return NextResponse.json({ error: insertErr.message }, { status: 400 });
-    }
-    if (parsed.data.accountStatus) {
-      await admin
-        .from("profiles")
-        .update({ account_status: parsed.data.accountStatus })
-        .eq("id", parsed.data.targetUserId);
-    }
-    await admin.from("audit_logs").insert({
-      actor_id: session.user.id,
-      actor_role: "super_admin",
-      action: "user_roles.updated",
-      resource_type: "profile",
-      resource_id: parsed.data.targetUserId,
-      details_json: { roles: parsed.data.roles, accountStatus: parsed.data.accountStatus },
+    // Atomic role replacement, status change and audit. No legacy
+    // delete-then-insert fallback if migration is not installed.
+    const { data, error } = await admin.rpc("replace_user_roles_atomic", {
+      p_actor_id: session.user.id,
+      p_target_id: parsed.data.targetUserId,
+      p_roles: parsed.data.roles,
+      p_account_status: parsed.data.accountStatus ?? null,
     });
+    if (error || data !== true) {
+      return operationFailure("db", "admin.roles", "Role update could not be completed safely. Contact your administrator.");
+    }
     return NextResponse.json({ ok: true });
   }
 
@@ -93,5 +77,5 @@ export async function PATCH(request: Request) {
     { roles: target.roles, accountStatus: target.accountStatus }
   );
 
-  return NextResponse.json({ ok: true, user: target });
+  return NextResponse.json({ ok: true, user: publicSessionUser(target) });
 }

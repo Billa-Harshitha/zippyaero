@@ -1,3 +1,4 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
@@ -12,12 +13,9 @@ export async function PATCH(request: Request) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = MarkReadSchema.safeParse(body);
   if (!parsed.success) {
@@ -27,12 +25,15 @@ export async function PATCH(request: Request) {
   if (session.mode === "supabase") {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("notifications")
       .update({ read_at: new Date().toISOString() })
       .eq("id", parsed.data.notificationId)
-      .eq("user_id", session.user.id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      .eq("user_id", session.user.id)
+      .select("id")
+      .maybeSingle();
+    if (error) return operationFailure("db", "notifications", "Could not complete the database operation.", 400);
+    if (!data) return NextResponse.json({ error: "Notification not found or unavailable." }, { status: 404 });
     return NextResponse.json({ ok: true });
   }
 

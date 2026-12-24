@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/security/rbac";
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
       dbQuery = dbQuery.eq("status", status);
     }
     const { data, error } = await dbQuery;
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return operationFailure("db", "admin.leads", "Could not complete the database operation.", 500);
     return NextResponse.json({ leads: data ?? [] });
   }
 

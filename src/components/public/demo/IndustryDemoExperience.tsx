@@ -1,71 +1,151 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowUpRight, ArrowRight, Building2, CalendarDays, Check, CircleHelp, ClipboardCheck, HardHat, HeartPulse, MessagesSquare, RotateCcw, Search, ShoppingBag, UserRoundCheck } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowUpRight, ArrowRight, Building2, CalendarDays, Check, CircleHelp, ClipboardCheck, HardHat, HeartPulse, MessagesSquare, Plus, RotateCcw, Search, ShoppingBag, Undo2, UserRoundCheck, X } from "lucide-react";
 import {
-  advanceRecord, createSampleRecords, getDemoMetrics, INDUSTRIES, WORKFLOWS,
-  type DemoRecord, type IndustryId, type Language,
+  addSampleRecord, adjustDemoAssignment, advanceDemoWorkspace, createSampleRecords, DEMO_RECORD_LIMIT, filterDemoRecords, getAvailableDemoSlots, getDemoFilterLabel, getDemoMetrics, INDUSTRIES, WORKFLOWS,
+  type DemoFilter, type DemoRecord, type IndustryId, type Language,
 } from "@/lib/demo/industry-workflows";
 import styles from "./industry-demo.module.css";
 
 const industryIcons = { "real-estate": Building2, healthcare: HeartPulse, construction: HardHat, ecommerce: ShoppingBag };
+const stageFilters: DemoFilter[] = ["0", "1", "2", "3", "4"];
 
-export function IndustryDemoExperience() {
-  const [industry, setIndustry] = useState<IndustryId>("real-estate");
+type WorkspaceView = { selectedId: string; search: string; filter: DemoFilter };
+type WorkspaceSnapshot = { records: DemoRecord[]; selectedId: string };
+function createViews(): Record<IndustryId, WorkspaceView> {
+  return Object.fromEntries(INDUSTRIES.map((id) => [id, { selectedId: `${id}-1`, search: "", filter: "all" }])) as Record<IndustryId, WorkspaceView>;
+}
+
+export function IndustryDemoExperience({ initialIndustry = "real-estate" }: { initialIndustry?: IndustryId }) {
+  const [industry, setIndustry] = useState<IndustryId>(initialIndustry);
   const [recordsByIndustry, setRecordsByIndustry] = useState(() => Object.fromEntries(INDUSTRIES.map((id) => [id, createSampleRecords(id)])) as Record<IndustryId, DemoRecord[]>);
-  const [selectedId, setSelectedId] = useState("real-estate-1");
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [viewByIndustry, setViewByIndustry] = useState(createViews);
+  const [historyByIndustry, setHistoryByIndustry] = useState<Partial<Record<IndustryId, WorkspaceSnapshot[]>>>({});
   const [choice, setChoice] = useState("");
+  const [adjustment, setAdjustment] = useState<{ owner: string; appointment: string } | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [language, setLanguage] = useState<Language>("en");
   const [prompt, setPrompt] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const recordsHeading = useRef<HTMLHeadingElement>(null);
+  const resetButton = useRef<HTMLButtonElement>(null);
+  const resetCancel = useRef<HTMLButtonElement>(null);
 
   const workflow = WORKFLOWS[industry];
   const records = recordsByIndustry[industry];
-  const record = records.find((item) => item.id === selectedId) ?? records[0];
+  const view = viewByIndustry[industry];
+  const matches = filterDemoRecords(records, view.filter, view.search);
+  const record = matches.find((item) => item.id === view.selectedId) ?? matches[0];
   const metrics = getDemoMetrics(records);
-  const matches = records.filter((item) => (filter === "all" || String(item.stage) === filter) && `${item.title} ${item.detail} ${item.owner ?? ""}`.toLocaleLowerCase().includes(search.toLocaleLowerCase().trim()));
-  const requiresChoice = record.stage === 1 || record.stage === 2;
-  const choices = record.stage === 1 ? workflow.owners : workflow.scheduleOptions;
+  const history = historyByIndustry[industry] ?? [];
+  const requiresChoice = record?.stage === 1 || record?.stage === 2;
+  const choices = record?.stage === 1 ? workflow.owners : record?.stage === 2 && record.owner ? getAvailableDemoSlots(industry, records, record.id, record.owner) : [];
   const assistant = workflow.assistant[language];
+  const changed = JSON.stringify(records) !== JSON.stringify(createSampleRecords(industry));
+
+  function updateView(next: Partial<WorkspaceView>) {
+    setViewByIndustry((current) => ({ ...current, [industry]: { ...current[industry], ...next } }));
+  }
+
+  function clearDraft() {
+    setChoice("");
+    setAdjustment(null);
+  }
 
   function switchIndustry(id: IndustryId) {
+    if (id === industry) return;
     setIndustry(id);
-    setSelectedId(recordsByIndustry[id][0].id);
-    setChoice("");
-    setSearch("");
-    setFilter("all");
+    clearDraft();
+    setConfirmReset(false);
     setPrompt(null);
-    setAnnouncement(`${WORKFLOWS[id].name} sample dashboard selected.`);
+    setAnnouncement(`${WORKFLOWS[id].name} sample dashboard selected. Previous sample changes are retained.`);
+  }
+
+  function focusRecord() {
+    requestAnimationFrame(() => detailHeading.current?.focus());
+  }
+
+  function selectFilter(filter: DemoFilter, preserveSearch = false) {
+    updateView({ filter, ...(!preserveSearch && { search: "" }) });
+    clearDraft();
+    setAnnouncement(`${getDemoFilterLabel(industry, filter)} filter selected.`);
+  }
+
+  function commitRecords(next: DemoRecord[], nextSelectedId = record?.id ?? view.selectedId) {
+    if (next === records) return;
+    setHistoryByIndustry((current) => ({ ...current, [industry]: [...(current[industry] ?? []), { records, selectedId: record?.id ?? view.selectedId }].slice(-20) }));
+    setRecordsByIndustry((current) => ({ ...current, [industry]: next }));
+    updateView({ selectedId: nextSelectedId });
+    clearDraft();
+  }
+
+  function undo() {
+    const previous = history.at(-1);
+    if (!previous) return;
+    setRecordsByIndustry((current) => ({ ...current, [industry]: previous.records }));
+    setHistoryByIndustry((current) => ({ ...current, [industry]: history.slice(0, -1) }));
+    updateView({ selectedId: previous.selectedId, search: "", filter: "all" });
+    clearDraft();
+    setConfirmReset(false);
+    setAnnouncement("Previous fictional workspace change undone. All records shown.");
+    focusRecord();
   }
 
   function resetIndustry() {
     const reset = createSampleRecords(industry);
-    setRecordsByIndustry((current) => ({ ...current, [industry]: reset }));
-    setSelectedId(reset[0].id);
-    setChoice("");
-    setSearch("");
-    setFilter("all");
+    commitRecords(reset, reset[0].id);
+    updateView({ selectedId: reset[0].id, search: "", filter: "all" });
+    setConfirmReset(false);
     setPrompt(null);
-    setAnnouncement("Fictional dashboard reset.");
+    setAnnouncement("Fictional dashboard reset. Undo is available.");
+    focusRecord();
+  }
+
+  function addIntake() {
+    const next = addSampleRecord(industry, records);
+    if (next === records) return;
+    const newRecord = next[next.length - 1];
+    commitRecords(next, newRecord.id);
+    updateView({ selectedId: newRecord.id, search: "", filter: "all" });
+    setAnnouncement(`${newRecord.title} captured using fictional sample details. All records shown.`);
+    focusRecord();
   }
 
   function advance() {
-    const next = advanceRecord(industry, record, choice);
-    if (next === record) return;
-    setRecordsByIndustry((current) => ({ ...current, [industry]: current[industry].map((item) => item.id === next.id ? next : item) }));
-    setChoice("");
-    if (filter !== "all") setFilter("all");
-    setAnnouncement(`${record.title} is now ${workflow.stages[next.stage]}.`);
+    if (!record) return;
+    const next = advanceDemoWorkspace(industry, records, record.id, choice);
+    if (next === records) return;
+    const advanced = next.find((item) => item.id === record.id)!;
+    commitRecords(next);
+    const stillVisible = filterDemoRecords(next, view.filter, view.search).some((item) => item.id === record.id);
+    setAnnouncement(`${record.title} is now ${workflow.stages[advanced.stage]}.${!stillVisible ? " It no longer matches this filter; the list has updated." : ""}`);
+    focusRecord();
   }
 
+  function beginAdjustment() {
+    if (!record?.owner) return;
+    setAdjustment({ owner: record.owner, appointment: record.appointment ?? "" });
+  }
+
+  function applyAdjustment() {
+    if (!record || !adjustment) return;
+    const next = adjustDemoAssignment(industry, records, record.id, adjustment.owner, record.stage === 3 ? adjustment.appointment : null);
+    if (next === records) return;
+    commitRecords(next);
+    setAnnouncement(`${record.title} sample assignment or time updated. Workflow status unchanged.`);
+    focusRecord();
+  }
+
+  const adjustedSlots = record && adjustment ? getAvailableDemoSlots(industry, records, record.id, adjustment.owner) : [];
+  const adjustmentValid = Boolean(record && adjustment && (adjustment.owner !== record.owner || adjustment.appointment !== (record.appointment ?? "")) && (record.stage !== 3 || adjustedSlots.includes(adjustment.appointment)));
   const metricCards = [
-    { title: `Total ${workflow.recordLabel.toLowerCase()}s`, value: metrics.total, icon: ClipboardCheck },
-    { title: "Reviewed", value: metrics.reviewed, icon: UserRoundCheck },
-    { title: "Scheduled", value: metrics.scheduled, icon: CalendarDays },
-    { title: "Completed", value: metrics.resolved, icon: Check },
+    { title: `Total ${workflow.recordLabel.toLowerCase()}s`, value: metrics.total, icon: ClipboardCheck, filter: "all" as const, detail: "All sample records" },
+    { title: "Reviewed", value: metrics.reviewed, icon: UserRoundCheck, filter: "reviewed" as const, detail: "Reviewed or beyond" },
+    { title: "Scheduled", value: metrics.scheduled, icon: CalendarDays, filter: "scheduled" as const, detail: "Not yet completed" },
+    { title: "Completed", value: metrics.resolved, icon: Check, filter: "completed" as const, detail: "Completed workflows" },
   ];
 
   return (
@@ -107,21 +187,30 @@ export function IndustryDemoExperience() {
               <p className={styles.kicker}>{workflow.name} / Operations workspace</p>
               <h3>{workflow.title}</h3>
               <p>{workflow.description}</p>
+              <p className={styles.workspaceHint}>Changes stay with each industry when you switch between them, until you refresh.</p>
             </div>
-            <button type="button" className={styles.reset} onClick={resetIndustry}><RotateCcw size={15} aria-hidden="true" /> Reset sample</button>
+            <div className={styles.workspaceTools}>
+              <button type="button" disabled={!history.length} className={styles.reset} onClick={undo}><Undo2 size={15} aria-hidden="true" /> Undo last change</button>
+              <button type="button" ref={resetButton} disabled={!changed || confirmReset} className={styles.reset} onClick={() => { setConfirmReset(true); requestAnimationFrame(() => resetCancel.current?.focus()); }}><RotateCcw size={15} aria-hidden="true" /> Reset sample</button>
+            </div>
           </div>
+          {confirmReset && <div className={styles.resetConfirm} role="group" aria-label="Confirm workspace reset">
+            <p>Restore this industry&rsquo;s initial sample records? Other industry workspaces remain unchanged. You can undo the reset.</p>
+            <div><button ref={resetCancel} type="button" onClick={() => { setConfirmReset(false); requestAnimationFrame(() => resetButton.current?.focus()); }}>Keep changes</button><button type="button" onClick={resetIndustry}>Confirm reset</button></div>
+          </div>}
           <p aria-live="polite" className={styles.sr}>{announcement}</p>
-          <div className={styles.metricGrid}>
-            {metricCards.map(({ title, value, icon: Icon }) => <div key={title} className={styles.metric}>
+          <div className={styles.metricIntro}><span>Metrics are calculated from the sample records below.</span><span>Choose any number to inspect its records.</span></div>
+          <div className={styles.metricGrid} role="group" aria-label="Filter records by metric">
+            {metricCards.map(({ title, value, icon: Icon, filter, detail }) => <button type="button" key={title} className={styles.metric} aria-pressed={view.filter === filter} aria-label={`${title}: ${value}. Show contributing records`} onClick={() => selectFilter(view.filter === filter ? "all" : filter)}>
               <div><span>{title}</span><Icon size={17} aria-hidden="true" /></div>
               <strong>{value.toString().padStart(2, "0")}</strong>
-              <small>Sample records only</small>
-            </div>)}
+              <small>{detail} <ArrowUpRight size={12} aria-hidden="true" /></small>
+            </button>)}
           </div>
           <div className={styles.pipeline}>
-            <h4>Pipeline overview</h4>
+            <div className={styles.pipelineHead}><h4>Pipeline overview</h4><p>{metrics.total - metrics.resolved} active · {metrics.total ? Math.round(metrics.resolved / metrics.total * 100) : 0}% completed</p></div>
             <div className={styles.pipelineGrid}>
-              {workflow.stages.map((label, index) => <button key={label} type="button" className={styles.stageFilter} aria-pressed={filter === String(index)} onClick={() => setFilter((previous) => previous === String(index) ? "all" : String(index))}>
+              {workflow.stages.map((label, index) => <button key={label} type="button" className={styles.stageFilter} aria-pressed={view.filter === stageFilters[index]} onClick={() => selectFilter(view.filter === stageFilters[index] ? "all" : stageFilters[index])}>
                 <span className={styles.pipelineNum}>0{index + 1}</span>
                 <strong>{metrics.stageCounts[index]}</strong>
                 <span className={styles.stageLabel}>{label}</span>
@@ -131,42 +220,62 @@ export function IndustryDemoExperience() {
           </div>
           <div className={styles.workGrid}>
             <div className={styles.recordPanel}>
-              <div className={styles.panelHeading}><h4>{workflow.recordLabel}s</h4><span>{matches.length} shown</span></div>
+              <div className={styles.panelHeading}><h4 ref={recordsHeading} tabIndex={-1}>{workflow.recordLabel}s</h4><span>{matches.length} of {records.length} shown</span></div>
+              <div className={styles.intake}>
+                <div><strong>Practice a new intake</strong><small>Add a pre-filled fictional {workflow.recordLabel.toLowerCase()} without sharing details.</small></div>
+                <button type="button" disabled={records.length >= DEMO_RECORD_LIMIT} onClick={addIntake}><Plus size={16} aria-hidden="true" /> Add sample</button>
+              </div>
+              {records.length >= DEMO_RECORD_LIMIT && <p className={styles.lightNote}>Sample workspace limit reached. Undo or reset to add more.</p>}
               <div className={styles.filters}>
-                <label className={styles.search}><Search size={17} aria-hidden="true" /><input placeholder="Search sample records…" aria-label="Search sample records" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-                <select aria-label="Filter by status" value={filter} onChange={(event) => setFilter(event.target.value)}>
-                  <option value="all">All stages</option>
+                <label className={styles.search}><Search size={17} aria-hidden="true" /><input placeholder="Search sample records…" aria-label="Search sample records" value={view.search} onChange={(event) => { updateView({ search: event.target.value }); clearDraft(); }} /></label>
+                <select aria-label="Filter by status" value={view.filter} onChange={(event) => selectFilter(event.target.value as DemoFilter, true)}>
+                  <option value="all">All records</option>
+                  <option value="reviewed">Reviewed or beyond</option>
+                  <option value="scheduled">Scheduled, not completed</option>
+                  <option value="completed">Completed</option>
                   {workflow.stages.map((label, index) => <option value={String(index)} key={label}>{label}</option>)}
                 </select>
               </div>
+              {(view.filter !== "all" || view.search) && <div className={styles.filterLine}><span>{getDemoFilterLabel(industry, view.filter)}{view.search && " · Search active"}</span><button type="button" onClick={() => selectFilter("all")}><X size={13} aria-hidden="true" /> Clear filters</button></div>}
               <div className={styles.recordList}>
                 {matches.length === 0 && <p className={styles.empty}>No matching fictional records. Adjust your search or stage filter.</p>}
-                {matches.map((item) => <button type="button" className={styles.record} key={item.id} aria-pressed={item.id === record.id} onClick={() => { setSelectedId(item.id); setChoice(""); }}>
-                  <span className={styles.recordAvatar}>{item.title.slice(0, 1)}{item.id.slice(-1)}</span>
+                {matches.map((item) => <button type="button" className={styles.record} key={item.id} aria-pressed={item.id === record?.id} onClick={() => { updateView({ selectedId: item.id }); clearDraft(); if (window.matchMedia("(max-width: 1000px)").matches) focusRecord(); }}>
+                  <span className={styles.recordAvatar}>{item.title.slice(0, 1)}{item.id.split("-").at(-1)}</span>
                   <span className={styles.recordText}><strong>{item.title}</strong><small>{item.detail}</small></span>
                   <span className={styles.statusChip} data-stage={item.stage}>{workflow.stages[item.stage]}</span>
                 </button>)}
               </div>
             </div>
             <div className={styles.detailPanel}>
-              <div className={styles.panelHeading}><h4>{record.title}</h4><span>Sample only</span></div>
-              <p className={styles.recordDetail}>{record.detail}</p>
-              <div className={styles.detailFacts}>
-                <div><span>Assigned team member</span><strong>{record.owner ?? "Unassigned"}</strong></div>
-                <div><span>Sample slot</span><strong>{record.appointment ?? "Not scheduled"}</strong></div>
-              </div>
-              <ol className={styles.steps} aria-label="Workflow progress">
-                {workflow.stages.map((label, index) => <li key={label} data-state={index < record.stage ? "complete" : index === record.stage ? "current" : "future"} aria-current={index === record.stage ? "step" : undefined}>
-                  <span className={styles.stepIcon}>{index < record.stage ? <Check size={12} aria-hidden="true" /> : index + 1}</span><span>{label}</span>
-                </li>)}
-              </ol>
-              {record.stage < 4 ? <div className={styles.action}>
-                {requiresChoice && <label>{record.stage === 1 ? "Select a demo team member" : "Select a fictional time"}
-                  <select value={choice} onChange={(event) => setChoice(event.target.value)}><option value="">Choose an option</option>{choices.map((item) => <option key={item}>{item}</option>)}</select>
-                </label>}
-                <button type="button" disabled={requiresChoice && !choice} onClick={advance}>{workflow.actions[record.stage === 4 ? 3 : record.stage]} <ArrowRight size={16} aria-hidden="true" /></button>
-              </div> : <div className={styles.complete}><Check size={17} aria-hidden="true" /> Workflow complete. Choose another sample record to keep exploring.</div>}
-              <details className={styles.activity}><summary>Workflow activity ({record.timeline.length})</summary><ol>{record.timeline.map((event, index) => <li key={`${index}-${event}`}>{event}</li>)}</ol></details>
+              <button className={styles.backToRecords} type="button" onClick={() => recordsHeading.current?.focus()}>← Back to sample records</button>
+              <div className={styles.panelHeading}><h4 ref={detailHeading} tabIndex={-1}>{record?.title ?? "No record selected"}</h4><span>Sample only</span></div>
+              {!record ? <div className={styles.emptyDetail}><Search size={25} aria-hidden="true" /><p>There are no records contributing to the current selection. Clear the filters or add a fictional case to explore the workflow.</p><button type="button" onClick={() => selectFilter("all")}>Show all records <ArrowRight size={16} aria-hidden="true" /></button></div> : <>
+                <p className={styles.recordDetail}>{record.detail}</p>
+                <div className={styles.detailFacts}>
+                  <div><span>Assigned team member</span><strong>{record.owner ?? "Unassigned"}</strong></div>
+                  <div><span>Sample slot</span><strong>{record.appointment ?? "Not scheduled"}</strong></div>
+                </div>
+                <ol className={styles.steps} aria-label="Workflow progress">
+                  {workflow.stages.map((label, index) => <li key={label} data-state={index < record.stage ? "complete" : index === record.stage ? "current" : "future"} aria-current={index === record.stage ? "step" : undefined}>
+                    <span className={styles.stepIcon}>{index < record.stage ? <Check size={12} aria-hidden="true" /> : index + 1}</span><span>{label}</span>
+                  </li>)}
+                </ol>
+                {record.stage < 4 ? <div className={styles.action}>
+                  {requiresChoice && <label>{record.stage === 1 ? "Select a demo team member" : "Select a fictional time"}
+                    <select value={choice} onChange={(event) => setChoice(event.target.value)}><option value="">Choose an option</option>{choices.map((item) => <option key={item}>{item}</option>)}</select>
+                  </label>}
+                  {record.stage === 2 && choices.length < workflow.scheduleOptions.length && <p className={styles.lightNote}>Occupied slots for this fictional team member are excluded. You can adjust the assignee below.</p>}
+                  <button type="button" disabled={requiresChoice && !choice} onClick={advance}>{workflow.actions[record.stage === 4 ? 3 : record.stage]} <ArrowRight size={16} aria-hidden="true" /></button>
+                </div> : <div className={styles.complete}><Check size={17} aria-hidden="true" /> Workflow complete. Choose another sample record to keep exploring.</div>}
+                {(record.stage === 2 || record.stage === 3) && <div className={styles.adjustPlan}>
+                  {!adjustment ? <button type="button" onClick={beginAdjustment}>Adjust {record.stage === 3 ? "assignment or schedule" : "assignment"} <ArrowUpRight size={14} aria-hidden="true" /></button> : <>
+                    <label>Sample team member<select value={adjustment.owner} onChange={(event) => { setAdjustment({ owner: event.target.value, appointment: "" }); }}>{workflow.owners.map((owner) => <option key={owner}>{owner}</option>)}</select></label>
+                    {record.stage === 3 && <label>Sample time<select value={adjustment.appointment} onChange={(event) => setAdjustment({ ...adjustment, appointment: event.target.value })}><option value="">Choose an option</option>{adjustedSlots.map((slot) => <option key={slot}>{slot}</option>)}</select></label>}
+                    <div><button type="button" onClick={() => setAdjustment(null)}>Cancel</button><button type="button" disabled={!adjustmentValid} onClick={applyAdjustment}>Apply sample plan</button></div>
+                  </>}
+                </div>}
+                <details className={styles.activity}><summary>Workflow activity ({record.timeline.length})</summary><ol>{record.timeline.map((event, index) => <li key={`${index}-${event}`}>{event}</li>)}</ol></details>
+              </>}
             </div>
           </div>
           <p className={styles.disclosure}><CircleHelp size={16} aria-hidden="true" /> This sample operates only in your browser. Nothing is saved to a database, sent to an agent, or booked in the real world. Refreshing clears changes.</p>

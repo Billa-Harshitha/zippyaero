@@ -1,6 +1,6 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { getCurrentSession } from "@/lib/auth/session";
+import { getCurrentSession, publicSessionUser } from "@/lib/auth/session";
 import { getLocalStore } from "@/lib/data/local-store";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { SuperAdminClient } from "@/components/dashboard/SuperAdminClient";
@@ -15,7 +15,6 @@ export default async function SuperAdminPage() {
     redirect("/portal");
   }
 
-  const store = getLocalStore();
   if (session.mode === "supabase") {
     const result = await getSupabaseSuperAdminDashboardData();
     const data = result.data;
@@ -48,6 +47,7 @@ export default async function SuperAdminPage() {
       </DashboardShell>
     );
   }
+  const store = getLocalStore();
   const metrics = {
     totalUsers: store.profiles.length,
     totalLeads: store.leads.length,
@@ -65,7 +65,7 @@ export default async function SuperAdminPage() {
       notifications={store.notifications.filter((n) => n.userId === session.user.id)}
     >
       <SuperAdminClient
-        users={store.profiles}
+        users={store.profiles.map(publicSessionUser)}
         packages={store.pricingPackages}
         templates={store.templates}
         auditLogs={store.auditLogs.slice(0, 30)}

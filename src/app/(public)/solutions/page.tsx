@@ -7,7 +7,7 @@ import { ProblemSolver } from "@/components/public/ProblemSolver";
 export const metadata = {
   title: "Industry Solutions",
   description:
-    "Digital websites, dashboards, and templates tailored for 11 SMB verticals.",
+    `Digital websites, dashboards, and templates tailored for ${INDUSTRY_SOLUTIONS.length} SMB verticals.`,
 };
 
 export default function SolutionsPage() {
@@ -17,7 +17,7 @@ export default function SolutionsPage() {
         variant="editorial"
         eyebrow="Industry specialization"
         title={<>Purpose-built foundations for distinctive businesses.</>}
-        description="Explore 11 industry blueprints that pair reusable architecture with the workflows, language, and conversion points your customers expect."
+        description={`Explore ${INDUSTRY_SOLUTIONS.length} industry blueprints that pair reusable architecture with the workflows, language, and conversion points your customers expect.`}
         primaryHref="/contact"
         primaryLabel="Find my solution"
         secondaryHref="/demos"

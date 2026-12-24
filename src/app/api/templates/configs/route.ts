@@ -1,3 +1,4 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
@@ -13,12 +14,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = TemplateConfigSaveSchema.safeParse(body);
   if (!parsed.success) {
@@ -31,11 +29,26 @@ export async function POST(request: Request) {
   if (session.mode === "supabase") {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
+    const themeOverrides = { primary: parsed.data.primaryColor, accent: parsed.data.accentColor };
+    const contentOverrides = {
+      brandName: parsed.data.brandName,
+      headline: parsed.data.headline,
+      subheadline: parsed.data.subheadline,
+      ctaLabel: parsed.data.ctaLabel,
+      city: parsed.data.city ?? "",
+      headingFont: parsed.data.headingFont ?? "Manrope",
+      imageUrl: parsed.data.imageUrl ?? "",
+      enabledSections: parsed.data.enabledSections ?? [],
+    };
     if (parsed.data.action === "publish") {
-      await supabase
-        .from("template_configs")
-        .update({ is_active: false })
-        .eq("template_id", parsed.data.templateId);
+      const { data, error } = await supabase.rpc("publish_template_config_atomic", {
+        p_template_id: parsed.data.templateId,
+        p_config_name: parsed.data.configName,
+        p_theme: themeOverrides,
+        p_content: contentOverrides,
+      });
+      if (error || !data) return operationFailure("db", "template.publish", "Template configuration was not changed. Please retry after the database capability is verified.");
+      return NextResponse.json({ ok: true, action: "publish", status: "publish_requested", config: data }, { status: 201 });
     }
     const { data, error } = await supabase
       .from("template_configs")
@@ -62,11 +75,11 @@ export async function POST(request: Request) {
       })
       .select("*")
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error || !data) return operationFailure("db", "templates.configs", "Could not complete the database operation.", 400);
     return NextResponse.json({
       ok: true,
       action: parsed.data.action,
-      status: parsed.data.action === "publish" ? "publish_requested" : parsed.data.action === "generate" ? "generated" : "saved",
+      status: parsed.data.action === "generate" ? "generated" : "saved",
       config: data,
     }, { status: 201 });
   }

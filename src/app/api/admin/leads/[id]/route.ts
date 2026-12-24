@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/security/rbac";
@@ -19,12 +20,9 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = LeadUpdateSchema.safeParse(body);
   if (!parsed.success) {

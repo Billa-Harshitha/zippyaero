@@ -70,11 +70,17 @@ export async function dispatchN8nEvent(
   headers["X-Zippyaero-Signature"] = signWebhookPayload(body, secret);
 
   try {
-    const res = await fetch(url, {
+    const targetUrl = new URL(url);
+    if ((process.env.NODE_ENV === "production" && targetUrl.protocol !== "https:")
+      || !["http:", "https:"].includes(targetUrl.protocol) || targetUrl.username || targetUrl.password) {
+      return { dispatched: false, configured: true, idempotencyKey, status: "failed", error: "Webhook destination configuration is invalid." };
+    }
+    const res = await fetch(targetUrl, {
       method: "POST",
       headers,
       body,
       signal: AbortSignal.timeout(5000),
+      redirect: "error",
     });
     if (!res.ok) {
       return {
@@ -92,13 +98,13 @@ export async function dispatchN8nEvent(
       // A 2xx confirms receipt by n8n, not completion of the downstream workflow.
       status: "pending",
     };
-  } catch (err) {
+  } catch {
     return {
       dispatched: false,
       configured: true,
       idempotencyKey,
       status: "failed",
-      error: err instanceof Error ? err.message : "Network error",
+      error: "Webhook network failure",
     };
   }
 }

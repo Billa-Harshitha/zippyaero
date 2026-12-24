@@ -1,3 +1,4 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/security/rbac";
@@ -12,12 +13,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = PricingPackageUpdateSchema.safeParse(body);
   if (!parsed.success) {
@@ -46,7 +44,7 @@ export async function PATCH(request: Request) {
       .select("*")
       .single();
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return operationFailure("db", "admin.pricing", "Could not complete the database operation.", 400);
     return NextResponse.json({ ok: true, package: data });
   }
 

@@ -1,3 +1,4 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { canAccessProjectAsStaff, hasPermission } from "@/lib/security/rbac";
@@ -16,12 +17,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = TaskCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -48,7 +46,7 @@ export async function POST(request: Request) {
       })
       .select("*")
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return operationFailure("db", "tasks", "Could not complete the database operation.", 400);
     return NextResponse.json({ ok: true, task: data }, { status: 201 });
   }
 
@@ -72,12 +70,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const taskId = typeof body === "object" && body !== null ? String((body as Record<string, unknown>).taskId ?? "") : "";
   if (!taskId) {
@@ -98,7 +93,7 @@ export async function PATCH(request: Request) {
       .eq("id", taskId)
       .select("*")
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return operationFailure("db", "tasks", "Could not complete the database operation.", 403);
     return NextResponse.json({ ok: true, task: data });
   }
 

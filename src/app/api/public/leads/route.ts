@@ -1,9 +1,10 @@
+import { logOperationFailure } from "@/lib/server/api-safety";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { LeadSubmissionSchema } from "@/lib/validation/schemas";
 import { checkRateLimit, hashIpAddress } from "@/lib/security/rate-limit";
 import { addLeadToLocalStore } from "@/lib/data/local-store";
-import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
+import { isSupabaseAdminConfigured } from "@/lib/supabase/server-env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { dispatchN8nEvent } from "@/lib/integrations/n8n";
 import { sendTransactionalEmail } from "@/lib/integrations/email";
@@ -73,6 +74,10 @@ export async function POST(request: Request) {
     );
   }
 
+  const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return NextResponse.json({ error: "Content-Type must be application/json." }, { status: 415 });
+  }
   const contentLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > 65_536) {
     return NextResponse.json({ error: "Enquiry payload exceeds the 64 KB limit." }, { status: 413 });
@@ -112,6 +117,9 @@ export async function POST(request: Request) {
       { status: 503 }
     );
   }
+  if (process.env.NODE_ENV === "production" && isSupabaseAdminConfigured() && !(turnstileSecret && turnstileSiteKey)) {
+    return NextResponse.json({ error: "Secure enquiry intake is currently unavailable." }, { status: 503 });
+  }
   if (turnstileSecret && turnstileSiteKey) {
     if (!data.turnstileToken) {
       return NextResponse.json(
@@ -133,7 +141,7 @@ export async function POST(request: Request) {
         }
       );
       const verifyJson = (await verifyRes.json()) as { success?: boolean };
-      if (!verifyJson.success) {
+      if (!verifyRes.ok || !verifyJson.success) {
         return NextResponse.json(
           { error: "Spam verification failed. Please retry." },
           { status: 400 }
@@ -155,64 +163,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     }
 
-    const { data: existing } = await admin
-      .from("leads")
-      .select("id")
-      .eq("email_lower", data.email.toLowerCase())
-      .neq("status", "lost")
-      .limit(1);
-
-    const { data: inserted, error } = await admin
-      .from("leads")
-      .insert({
-        full_name: data.fullName,
-        email: data.email,
-        phone: data.phone || null,
-        business_name: data.businessName || null,
-        industry: data.industry,
-        required_service: data.requiredService,
-        package_interest: data.packageInterest || null,
-        project_description: data.projectDescription,
-        budget_range: data.budgetRange || null,
-        expected_timeline: data.expectedTimeline || null,
-        business_size: data.businessSize || null,
-        desired_outcome: data.desiredOutcome || null,
-        automation_requirements: data.automationRequirements || null,
-        industry_requirements: data.industryRequirements || null,
-        enquiry_source: data.enquirySource,
-        consent_given: true,
-        consent_at: new Date().toISOString(),
-      })
-      .select("id, created_at")
-      .single();
-
-    if (error || !inserted) {
-      return NextResponse.json(
-        { error: "Could not record your enquiry. Please try again." },
-        { status: 500 }
-      );
+    // The consent ledger and initial activity must commit with the lead row;
+    // never perform outbound integrations for an incompletely recorded enquiry.
+    const { turnstileToken: _challenge, websiteTrap: _trap, ...payload } = data;
+    void _challenge;
+    void _trap;
+    const { data: leadId, error } = await admin.rpc("record_public_lead_atomic", {
+      p_payload: payload,
+      p_subject_hash: hashIpAddress(data.email.toLowerCase()),
+      p_ip_hash: ipHash,
+    });
+    if (error || typeof leadId !== "string") {
+      logOperationFailure("db", "lead.capture_atomic", 503);
+      return NextResponse.json({ error: "Could not record your enquiry. Please try again." }, { status: 503 });
     }
-
-    await Promise.all([
-      admin.from("consents").insert({
-        lead_id: inserted.id,
-        subject_hash: hashIpAddress(data.email.toLowerCase()),
-        consent_type: "lead_processing",
-        granted: true,
-        ip_hash: ipHash,
-      }),
-      admin.from("lead_activities").insert({
-        lead_id: inserted.id,
-        activity_type: "created",
-        summary: existing?.length
-          ? `New enquiry captured (duplicate email flagged against ${existing[0].id})`
-          : "New enquiry captured from website",
-      }),
-    ]);
 
     const [webhookResult, emailResult] = await Promise.all([
       dispatchN8nEvent("lead.created", idempotencyKey, {
-        leadId: inserted.id,
+        leadId: leadId,
         fullName: data.fullName,
         industry: data.industry,
         requiredService: data.requiredService,
@@ -221,24 +189,23 @@ export async function POST(request: Request) {
       notifyLeadInbox(data),
     ]);
 
-    await admin.from("webhook_events").insert({
+    if (!emailResult.sent && emailResult.configured) logOperationFailure("integration", "lead.email_dispatch");
+    const { error: eventRecordError } = await admin.from("webhook_events").insert({
       direction: "outbound",
       provider: "n8n",
       event_type: "lead.created",
       idempotency_key: idempotencyKey,
-      payload_json: { leadId: inserted.id },
+      payload_json: { leadId: leadId },
       status: webhookResult.status === "failed" ? "failed" : "pending",
       last_error: webhookResult.error ?? null,
     });
 
+    if (eventRecordError) logOperationFailure("db", "lead.webhook_record");
+    // The lead, consent ledger and activity are committed. A secondary notification
+    // failure must not cause the visitor to submit a duplicate lead. Do not disclose
+    // whether this email previously existed, or any provider internals.
     return NextResponse.json(
-      {
-        ok: true,
-        leadId: inserted.id,
-        duplicateDetected: Boolean(existing?.length),
-        automationStatus: webhookResult.status,
-        emailNotificationStatus: emailResult.sent ? "sent" : emailResult.configured ? "failed" : "not_configured",
-      },
+      { ok: true, leadId: leadId, status: "enquiry_recorded" },
       { status: 201 }
     );
   }

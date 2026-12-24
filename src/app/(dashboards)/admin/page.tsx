@@ -1,6 +1,6 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { getCurrentSession } from "@/lib/auth/session";
+import { getCurrentSession, publicSessionUser } from "@/lib/auth/session";
 import { getLocalStore } from "@/lib/data/local-store";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { AdminClient } from "@/components/dashboard/AdminClient";
@@ -15,7 +15,6 @@ export default async function AdminPage() {
     redirect("/portal");
   }
 
-  const store = getLocalStore();
   if (session.mode === "supabase") {
     const result = await getSupabaseAdminDashboardData(session.user.id);
     const data = result.data;
@@ -45,6 +44,7 @@ export default async function AdminPage() {
       </DashboardShell>
     );
   }
+  const store = getLocalStore();
   const staffUsers = store.profiles.filter(
     (p) => p.roles.includes("staff") || p.roles.includes("admin")
   );
@@ -65,7 +65,7 @@ export default async function AdminPage() {
         projects={store.projects}
         tasks={store.tasks}
         tickets={store.tickets}
-        staffUsers={staffUsers}
+        staffUsers={staffUsers.map(publicSessionUser)}
       />
     </DashboardShell>
   );

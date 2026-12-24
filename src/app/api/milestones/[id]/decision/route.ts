@@ -1,3 +1,4 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { canApproveMilestone } from "@/lib/security/rbac";
@@ -13,12 +14,9 @@ export async function POST(
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = MilestoneDecisionSchema.safeParse(body);
   if (!parsed.success) {
@@ -42,7 +40,7 @@ export async function POST(
       .eq("id", id)
       .select("*")
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return operationFailure("db", "milestones.by_id.decision", "Could not complete the database operation.", 403);
     return NextResponse.json({ ok: true, milestone: data });
   }
 

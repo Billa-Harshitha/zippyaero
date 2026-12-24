@@ -97,8 +97,8 @@ export const TicketReplySchema = z.object({
 });
 
 export const RoleChangeSchema = z.object({
-  targetUserId: z.string().min(1),
-  roles: z.array(z.enum(["super_admin", "admin", "staff", "customer"])).min(1),
+  targetUserId: z.string().min(1).max(128),
+  roles: z.array(z.enum(["super_admin", "admin", "staff", "customer"])).min(1).max(4).refine((roles) => new Set(roles).size === roles.length, "Roles must be unique"),
   accountStatus: z.enum(["active", "suspended", "deactivated"]).optional(),
 });
 

@@ -1,7 +1,8 @@
+import { logOperationFailure, operationFailure, readBoundedJson } from "@/lib/server/api-safety";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { DEV_SESSION_COOKIE, getCurrentSession } from "@/lib/auth/session";
+import { DEV_SESSION_COOKIE, getCurrentSession, publicSessionUser } from "@/lib/auth/session";
 import { getLocalStore, appendAuditLog, hashLocalPassword, verifyLocalPassword } from "@/lib/data/local-store";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -14,28 +15,25 @@ const DevSwitchSchema = z.object({
   userId: z.string().min(1),
 });
 
-async function readLimitedJson(request: Request, maxBytes = 16_384): Promise<unknown> {
-  const reader = request.body?.getReader();
-  if (!reader) throw new Error("Request body is empty");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const chunks: string[] = [];
-  let totalBytes = 0;
+function getAuthOrigin(request: Request): string | null {
+  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!raw && process.env.NODE_ENV === "production") return null;
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel();
-        throw new RangeError("Request body exceeds the size limit");
-      }
-      chunks.push(decoder.decode(value, { stream: true }));
-    }
-    chunks.push(decoder.decode());
-    return JSON.parse(chunks.join("")) as unknown;
-  } finally {
-    reader.releaseLock();
-  }
+    const url = new URL(raw || request.url);
+    if (url.username || url.password || (raw && (url.pathname !== "/" || url.search || url.hash))) return null;
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") return null;
+    return url.origin;
+  } catch { return null; }
+}
+
+function rateLimitAuthRequest(request: Request, action: "register" | "forgot_password", email: string) {
+  const sourceIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    || request.headers.get("x-real-ip")?.trim() || "unknown-client";
+  const emailKey = crypto.createHash("sha256").update(email.toLowerCase()).digest("hex");
+  const account = checkRateLimit(`${action}:email:${emailKey}`, 5, 15 * 60 * 1000);
+  const ip = checkRateLimit(`${action}:ip:${hashIpAddress(sourceIp)}`, 20, 15 * 60 * 1000);
+  return account.allowed && ip.allowed;
 }
 
 export async function GET() {
@@ -44,31 +42,17 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
-  if (!contentType.includes("application/json")) {
-    return NextResponse.json({ error: "Content-Type must be application/json." }, { status: 415 });
-  }
-  const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > 16_384) {
-    return NextResponse.json({ error: "Request body exceeds the 16 KB limit." }, { status: 413 });
-  }
-
-  let body: unknown;
-  try {
-    body = await readLimitedJson(request);
-  } catch (error) {
-    if (error instanceof RangeError) {
-      return NextResponse.json({ error: "Request body exceeds the 16 KB limit." }, { status: 413 });
-    }
-    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
-  }
-
+  const input = await readBoundedJson(request, 16 * 1024);
+  if (!input.ok) return input.response;
+  const body = input.data;
   const action = typeof body === "object" && body !== null ? (body as Record<string, unknown>).action : undefined;
 
   if (action === "logout") {
     if (isSupabaseConfigured()) {
       const supabase = await createSupabaseServerClient();
-      await supabase?.auth.signOut();
+      if (!supabase) return operationFailure("auth", "logout.client", "Sign-out could not be verified. Please retry.");
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) return operationFailure("auth", "logout.provider", "Sign-out could not be verified. Please retry.");
     }
     const res = NextResponse.json({ ok: true });
     res.cookies.delete(DEV_SESSION_COOKIE);
@@ -91,7 +75,7 @@ export async function POST(request: Request) {
     if (!target || target.accountStatus !== "active") {
       return NextResponse.json({ error: "User not found or inactive" }, { status: 404 });
     }
-    const res = NextResponse.json({ ok: true, user: target });
+    const res = NextResponse.json({ ok: true, user: publicSessionUser(target) });
     res.cookies.set(DEV_SESSION_COOKIE, target.id, {
       httpOnly: true,
       sameSite: "lax",
@@ -138,26 +122,28 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!rateLimitAuthRequest(request, "register", parsed.data.email)) {
+      return NextResponse.json({ error: "Too many registration attempts. Please wait before retrying." }, { status: 429 });
+    }
     if (isSupabaseConfigured()) {
+      const origin = getAuthOrigin(request);
+      if (!origin) return operationFailure("auth", "register.origin", "Registration is not configured for this environment.");
       const supabase = await createSupabaseServerClient();
       if (!supabase) {
         return NextResponse.json({ error: "Auth service unavailable" }, { status: 503 });
       }
-      const { data, error } = await supabase.auth.signUp({
+      const { error } = await supabase.auth.signUp({
         email: parsed.data.email,
         password: parsed.data.password,
         options: {
           data: { full_name: parsed.data.fullName },
-          emailRedirectTo: `${(process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(request.url).origin).replace(/\/$/, "")}/auth/confirm?next=/portal`,
+          emailRedirectTo: `${origin}/auth/confirm?next=/portal`,
         },
       });
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
-      }
+      if (error) return operationFailure("auth", "register.provider", "Registration could not be completed. Please try again.", 400);
       return NextResponse.json({
         ok: true,
-        message: "Account created. Please check your email to verify if confirmation is enabled.",
-        userId: data.user?.id,
+        message: "If your account is eligible, check your email for confirmation instructions.",
       });
     }
 
@@ -201,7 +187,7 @@ export async function POST(request: Request) {
     });
     appendAuditLog(newId, "customer", "auth.registered", "profile", newId);
 
-    const res = NextResponse.json({ ok: true, user: profile });
+    const res = NextResponse.json({ ok: true, user: publicSessionUser(profile) });
     res.cookies.set(DEV_SESSION_COOKIE, newId, {
       httpOnly: true,
       sameSite: "lax",
@@ -243,14 +229,14 @@ export async function POST(request: Request) {
         email: parsed.data.email,
         password: parsed.data.password,
       });
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 401 });
-      }
+      if (error) return operationFailure("auth", "login.provider", "Sign-in could not be completed with those credentials.", 401);
       const session = await getCurrentSession();
-      return NextResponse.json({
-        ok: true,
-        redirectTo: getPrimaryDashboardPath(session?.roles ?? ["customer"]),
-      });
+      if (!session) {
+        // Supabase identity alone is not sufficient for application access.
+        await supabase.auth.signOut({ scope: "local" });
+        return operationFailure("auth", "login.authorization", "This account is not available for workspace access.", 403);
+      }
+      return NextResponse.json({ ok: true, redirectTo: getPrimaryDashboardPath(session.roles) });
     }
 
     if (process.env.NODE_ENV === "production") {
@@ -279,7 +265,7 @@ export async function POST(request: Request) {
 
     const res = NextResponse.json({
       ok: true,
-      user,
+      user: publicSessionUser(user),
       redirectTo: getPrimaryDashboardPath(user.roles),
     });
     res.cookies.set(DEV_SESSION_COOKIE, user.id, {
@@ -299,15 +285,24 @@ export async function POST(request: Request) {
     if (!emailParse.success) {
       return NextResponse.json({ error: "Enter a valid email address" }, { status: 400 });
     }
+    if (!rateLimitAuthRequest(request, "forgot_password", emailParse.data.email)) {
+      return NextResponse.json({ error: "Too many recovery requests. Please wait before retrying." }, { status: 429 });
+    }
     if (isSupabaseConfigured()) {
+      const appOrigin = getAuthOrigin(request);
       const supabase = await createSupabaseServerClient();
-      const appOrigin = (
-        process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(request.url).origin
-      ).replace(/\/$/, "");
-      await supabase?.auth.resetPasswordForEmail(emailParse.data.email, {
+      if (!appOrigin || !supabase) return operationFailure("auth", "recovery.configure", "Recovery is unavailable at the moment.");
+      const { error } = await supabase.auth.resetPasswordForEmail(emailParse.data.email, {
         redirectTo: `${appOrigin}/auth/confirm?next=/reset-password`,
       });
-    } else if (process.env.NODE_ENV !== "production") {
+      // Preserve account-enumeration privacy. Reject genuine provider failures without publishing details.
+      if (error) {
+        logOperationFailure("auth", "recovery.provider", 503);
+        return NextResponse.json({ error: "Recovery could not be processed right now. Please try again later." }, { status: 503 });
+      }
+    } else if (process.env.NODE_ENV === "production") {
+      return NextResponse.json({ error: "Password recovery is unavailable." }, { status: 503 });
+    } else {
       const store = getLocalStore();
       const user = store.profiles.find(
         (profile) => profile.email.toLowerCase() === emailParse.data.email
@@ -330,7 +325,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       message:
-        "If an account exists for that email, password reset instructions have been queued.",
+        "If an eligible account exists and email recovery is enabled, follow any instructions you receive.",
     });
   }
 

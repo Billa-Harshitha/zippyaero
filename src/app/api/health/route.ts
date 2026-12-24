@@ -1,19 +1,15 @@
 import { NextResponse } from "next/server";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { isN8nConfigured } from "@/lib/integrations/n8n";
-import { isEmailConfigured } from "@/lib/integrations/email";
-import { isAiProviderConfigured } from "@/lib/integrations/ai-assistant";
+import { getServiceHealth } from "@/lib/server/readiness";
 
-export async function GET() {
-  return NextResponse.json({
-    status: "ok",
-    service: "zippyaero-platform",
-    timestamp: new Date().toISOString(),
-    integrations: {
-      supabaseConfigured: isSupabaseConfigured(),
-      n8nConfigured: isN8nConfigured(),
-      emailConfigured: isEmailConfigured(),
-      aiProviderConfigured: isAiProviderConfigured(),
-    },
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  // Liveness is always process-only. Explicit readiness probes check only
+  // read-only catalog availability, rate-cached per process; never mutate data.
+  const probe = new URL(request.url).searchParams.get("check") === "readiness";
+  const health = await getServiceHealth(probe);
+  return NextResponse.json(health, {
+    status: probe && health.readiness.status !== "ready" ? 503 : 200,
+    headers: { "Cache-Control": "private, no-store, max-age=0" },
   });
 }

@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/server/api-safety";
 import crypto from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -232,7 +233,7 @@ export async function POST(
       });
 
     if (uploadErr) {
-      return NextResponse.json({ error: uploadErr.message }, { status: 400 });
+      return operationFailure("db", "projects.by_id.files", "Could not complete the database operation.", 400);
     }
 
     const isAgency = session.roles.some((r) => ["super_admin", "admin", "staff"].includes(r));
@@ -256,7 +257,7 @@ export async function POST(
 
     if (dbErr) {
       await supabase.storage.from("project-files").remove([storagePath]);
-      return NextResponse.json({ error: dbErr.message }, { status: 400 });
+      return operationFailure("db", "projects.by_id.files", "Could not complete the database operation.", 400);
     }
     return NextResponse.json({ ok: true, file: fileRow }, { status: 201 });
   }

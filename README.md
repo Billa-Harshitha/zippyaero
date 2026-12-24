@@ -38,3 +38,7 @@ Read [AWS Amplify deployment preparation and readiness gates](./AWS_AMPLIFY_DEPL
 For a deliberately public showcase without connected Supabase, set `ZIPPYAERO_PUBLIC_PREVIEW=true`. It serves the static public service catalog, explicitly illustrative portfolio and template materials; no live prices, customer records, actual integrations, private login or real lead delivery are represented as active. Without this flag, unconfigured production catalog calls fail closed. A configured database always supplies the catalog alone, including legitimately empty queries; it does not silently fall back to fixtures.
 
 Production security note: the included login/public-form throttles are in-process best-effort controls. Configure provider-side auth protection and a distributed rate limiter or WAF before public production use.
+
+## Overnight security review
+
+See [Security & Readiness Review](./SECURITY_READINESS_REVIEW.md) for the proposed unapplied atomic-write migration, local synthetic database tests, and the precise liveness/readiness semantics. Connected writes requiring migration 0005 must not be enabled until staged verification; no remote migration was performed.

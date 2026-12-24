@@ -171,3 +171,90 @@ export function getDemoMetrics(records: DemoRecord[]) {
     stageCounts,
   };
 }
+
+/** Public demo filters always correspond to the exact records behind each counter. */
+export type DemoFilter = "all" | "reviewed" | "scheduled" | "completed" | "0" | "1" | "2" | "3" | "4";
+export function matchDemoFilter(record: DemoRecord, filter: DemoFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "reviewed") return record.stage >= 1;
+  if (filter === "scheduled") return record.stage === 3;
+  if (filter === "completed") return record.stage === 4;
+  return String(record.stage) === filter;
+}
+
+export function filterDemoRecords(records: DemoRecord[], filter: DemoFilter, query: string): DemoRecord[] {
+  const search = query.toLowerCase().trim();
+  return records.filter((record) => matchDemoFilter(record, filter) && [
+    record.title, record.detail, record.owner, record.appointment,
+  ].filter(Boolean).join(" ").toLowerCase().includes(search));
+}
+
+export function isDemoIndustry(value: unknown): value is IndustryId {
+  return typeof value === "string" && (INDUSTRIES as readonly string[]).includes(value);
+}
+
+export function getDemoFilterLabel(industry: IndustryId, filter: DemoFilter): string {
+  if (filter === "all") return "All records";
+  if (filter === "reviewed") return "Reviewed or beyond";
+  if (filter === "scheduled") return "Scheduled, not completed";
+  if (filter === "completed") return "Completed";
+  return WORKFLOWS[industry].stages[Number(filter)];
+}
+
+/** Intake uses a fixed, fictional scenario pool, not browser inputs or user information. */
+export const DEMO_RECORD_LIMIT = 12;
+const NEW_SAMPLE_DETAILS: Record<IndustryId, readonly string[]> = {
+  "real-estate": ["Narsingi · 3 BHK · ₹1.4Cr", "Kukatpally · 2 BHK · ₹85L", "Financial District · 3 BHK · ₹1.8Cr"],
+  healthcare: ["General appointment enquiry · Afternoon", "Administrative scheduling change", "Routine booking request · Morning"],
+  construction: ["Apartment renovation · Scope pending", "Retail fit-out · Estimate required", "Office extension · Brief received"],
+  ecommerce: ["Exchange enquiry · Sample item", "Delivery update · Sample order", "Product availability · Demo range"],
+};
+
+export function addSampleRecord(industry: IndustryId, records: DemoRecord[]): DemoRecord[] {
+  if (records.length >= DEMO_RECORD_LIMIT) return records;
+  const workflow = WORKFLOWS[industry];
+  const nextNumber = Math.max(0, ...records.map((record) => Number(record.id.split("-").at(-1)) || 0)) + 1;
+  const titlePrefix = workflow.samples[0][0].replace(/\s\d+$/, "");
+  const details = NEW_SAMPLE_DETAILS[industry];
+  return [...records, {
+    id: `${industry}-${nextNumber}`,
+    title: `${titlePrefix} ${String(nextNumber).padStart(3, "0")}`,
+    detail: details[Math.max(0, nextNumber - workflow.samples.length - 1) % details.length],
+    stage: 0,
+    owner: null,
+    appointment: null,
+    timeline: [workflow.stages[0]],
+  }];
+}
+
+/** Only the same fictional team member's active scheduled slot conflicts. */
+export function isDemoSlotAvailable(records: DemoRecord[], recordId: string, owner: string, appointment: string): boolean {
+  return !records.some((record) => record.id !== recordId && record.stage === 3 && record.owner === owner && record.appointment === appointment);
+}
+
+export function getAvailableDemoSlots(industry: IndustryId, records: DemoRecord[], recordId: string, owner: string): readonly string[] {
+  return WORKFLOWS[industry].scheduleOptions.filter((slot) => isDemoSlotAvailable(records, recordId, owner, slot));
+}
+
+export function advanceDemoWorkspace(industry: IndustryId, records: DemoRecord[], recordId: string, choice?: string): DemoRecord[] {
+  const record = records.find((item) => item.id === recordId);
+  if (!record) return records;
+  if (record.stage === 2 && (!record.owner || !choice || !isDemoSlotAvailable(records, record.id, record.owner, choice))) return records;
+  const next = advanceRecord(industry, record, choice);
+  return next === record ? records : records.map((item) => item.id === recordId ? next : item);
+}
+
+/** A handoff or scheduling adjustment preserves workflow status and its history. */
+export function adjustDemoAssignment(industry: IndustryId, records: DemoRecord[], recordId: string, owner: string, appointment: string | null): DemoRecord[] {
+  const workflow = WORKFLOWS[industry];
+  const record = records.find((item) => item.id === recordId);
+  if (!record || (record.stage !== 2 && record.stage !== 3) || !workflow.owners.includes(owner)) return records;
+  if (record.stage === 3 && (!appointment || !workflow.scheduleOptions.includes(appointment) || !isDemoSlotAvailable(records, record.id, owner, appointment))) return records;
+  const nextAppointment = record.stage === 3 ? appointment : null;
+  if (record.owner === owner && record.appointment === nextAppointment) return records;
+  const updates = [
+    ...(record.owner !== owner ? [`Sample assignment changed to ${owner}`] : []),
+    ...(record.appointment !== nextAppointment && nextAppointment ? [`Sample slot changed to ${nextAppointment}`] : []),
+  ];
+  return records.map((item) => item.id === recordId ? { ...item, owner, appointment: nextAppointment, timeline: [...item.timeline, ...updates] } : item);
+}

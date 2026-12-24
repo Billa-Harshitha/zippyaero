@@ -1,3 +1,4 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/security/rbac";
@@ -16,12 +17,9 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  let body: unknown = {};
-  try {
-    body = await request.json();
-  } catch {
-    body = {};
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = LeadConvertSchema.safeParse(body);
   if (!parsed.success) {
@@ -42,7 +40,7 @@ export async function POST(
       p_create_project: parsed.data.createProject,
       p_project_title: parsed.data.projectTitle ?? null,
     });
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return operationFailure("db", "admin.leads.by_id.convert", "Could not complete the database operation.", 400);
     return NextResponse.json({ ok: true, result: data });
   }
 

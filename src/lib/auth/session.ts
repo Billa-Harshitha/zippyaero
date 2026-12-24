@@ -1,3 +1,4 @@
+import { logOperationFailure } from "@/lib/server/api-safety";
 import { cookies } from "next/headers";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -5,6 +6,13 @@ import { getLocalStore } from "@/lib/data/local-store";
 import type { AppRole, BusinessMember, UserProfile } from "@/types/domain";
 
 export const DEV_SESSION_COOKIE = "za_dev_uid";
+
+export function publicSessionUser(user: UserProfile): UserProfile {
+  // Local sandbox hashes are still credentials; never serialize them to clients.
+  const { localPasswordHash: _privateHash, ...publicUser } = user;
+  void _privateHash;
+  return publicUser;
+}
 
 export interface SessionContext {
   mode: "supabase" | "local_dev_sandbox";
@@ -15,6 +23,7 @@ export interface SessionContext {
 
 export async function getCurrentSession(): Promise<SessionContext | null> {
   if (isSupabaseConfigured()) {
+    try {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
     const {
@@ -69,6 +78,10 @@ export async function getCurrentSession(): Promise<SessionContext | null> {
         memberRole: bm.member_role,
       })),
     };
+    } catch {
+      logOperationFailure("auth", "session.lookup", 503);
+      return null;
+    }
   }
 
   // Fail closed in production when Supabase is not configured
@@ -86,7 +99,7 @@ export async function getCurrentSession(): Promise<SessionContext | null> {
 
   return {
     mode: "local_dev_sandbox",
-    user: profile,
+    user: publicSessionUser(profile),
     roles: profile.roles,
     businessMemberships: store.businessMembers.filter((bm) => bm.userId === profile.id),
   };

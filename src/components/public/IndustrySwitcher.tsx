@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { INDUSTRY_SOLUTIONS } from "@/lib/data/seed-data";
 
+const DEMOS: Record<string, string> = { real_estate: "real-estate", healthcare: "healthcare", retail: "ecommerce", distribution: "ecommerce" };
+
 export function IndustrySwitcher() {
   const [selectedKey, setSelectedKey] = useState(INDUSTRY_SOLUTIONS[0].key);
   const current =
@@ -12,15 +14,16 @@ export function IndustrySwitcher() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      <div className="flex flex-wrap gap-2 lg:col-span-5 lg:flex-col lg:gap-1.5">
+      <div role="group" aria-label="Choose an industry blueprint" className="flex flex-wrap gap-2 lg:col-span-5 lg:flex-col lg:gap-1.5">
         {INDUSTRY_SOLUTIONS.map((item) => {
           const active = item.key === current.key;
           return (
             <button
               key={item.key}
               type="button"
+              aria-pressed={active}
               onClick={() => setSelectedKey(item.key)}
-              className={`rounded-xl px-4 py-2.5 text-left text-sm font-medium transition-all ${
+              className={`rounded-xl px-4 py-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8F7042] ${
                 active
                   ? "border border-[#6F1D3B] bg-[#4A1025] text-[#F7F3EA]"
                   : "border border-white/5 bg-[#0B1220]/40 text-[#A1AAB8] hover:border-white/15 hover:text-[#EAF1FF]"
@@ -63,7 +66,8 @@ export function IndustrySwitcher() {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-wrap gap-3 border-t border-white/10 pt-5">
+        <div className="mt-8 flex flex-wrap gap-3 border-t border-[#1B1718]/15 pt-5">
+          {DEMOS[current.key] && <Link href={`/demos?industry=${DEMOS[current.key]}#try-demo`} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#4A1025] px-5 py-2.5 text-sm font-semibold text-[#4A1025] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8F7042]">Try sample dashboard <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>}
           <Link
             href={`/contact?industry=${current.key}&service=${encodeURIComponent("Industry Website Factory")}`}
             className="inline-flex items-center gap-2 rounded-full bg-[#4A1025] px-5 py-2.5 text-sm font-semibold text-[#F7F3EA]"

@@ -60,7 +60,7 @@ export default async function HomePage() {
   ];
 
   return (
-    <main className="za-home">
+    <div className="za-home">
       <section className="za-hero">
         <div className="za-hero-grid">
           <ScrollReveal className="za-hero-copy">
@@ -120,14 +120,15 @@ export default async function HomePage() {
         </div>
         <div className="za-industry-list">
           {[
-            ["Real Estate", "Listings, leads and site visits"],
-            ["Salon & Wellness", "Appointments, staff and retention"],
-            ["Healthcare", "Private intake and patient journeys"],
-            ["Hospitality", "Menus, reservations and guest services"],
-            ["Retail & Education", "Catalogues, admissions and follow-ups"],
-            ["Custom Business", "A system designed from your exact process"],
-          ].map(([title, text], index) => (
-            <Link href="/solutions" key={title}>
+            ["Real Estate", "Listings, leads and site visits", "/demos?industry=real-estate#try-demo"],
+            ["Healthcare", "Private intake and appointment administration", "/demos?industry=healthcare#try-demo"],
+            ["Construction", "Scope, estimator and proposal workflows", "/demos?industry=construction#try-demo"],
+            ["Retail & E-commerce", "Order requests and support follow-ups", "/demos?industry=ecommerce#try-demo"],
+            ["Salon & Wellness", "Appointments, staff and retention", "/solutions"],
+            ["Hospitality", "Menus, reservations and guest services", "/solutions"],
+            ["Custom Business", "A system designed from your exact process", "/solutions"],
+          ].map(([title, text, href], index) => (
+            <Link href={href} key={title}>
               <span>{String(index + 1).padStart(2, "0")}</span>
               <h3>{title}</h3>
               <p>{text}</p>
@@ -263,6 +264,6 @@ export default async function HomePage() {
           <ArrowUpRight />
         </Link>
       </section>
-    </main>
+    </div>
   );
 }

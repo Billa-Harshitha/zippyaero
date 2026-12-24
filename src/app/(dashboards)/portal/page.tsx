@@ -12,7 +12,6 @@ export default async function CustomerPortalPage() {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
 
-  const store = getLocalStore();
   if (session.mode === "supabase") {
     const businessIds = session.businessMemberships.map((membership) => membership.businessId);
     const canMutate = session.businessMemberships.some((membership) => membership.memberRole !== "viewer");
@@ -46,6 +45,7 @@ export default async function CustomerPortalPage() {
       </DashboardShell>
     );
   }
+  const store = getLocalStore();
   const bizIds = new Set(session.businessMemberships.map((bm) => bm.businessId));
 
   // Strictly isolate to the user's linked businesses

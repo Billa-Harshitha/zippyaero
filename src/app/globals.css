@@ -2619,3 +2619,73 @@ h1, h2, h3, h4, .font-heading {
   .za-system-visual-footer { flex-wrap: wrap; font-size: 6px; }
   .za-system-watermark { right: 4px; top: 34px; font-size: 100px; }
 }
+
+/* Public problem navigator: deliberately 2D, action-driven and keyboard usable. */
+.home-problem-index button:focus-visible, .home-problem-stage:focus-visible,
+.home-flow-line button:focus-visible, .home-problem-copy a:focus-visible {
+  outline: 2px solid #9c6d2d;
+  outline-offset: 3px;
+}
+.home-problem-index button:focus-visible { outline-offset: -3px; }
+.home-problem-copy .home-decision-result {
+  display:grid;
+  gap:.45rem;
+  border-left:2px solid #b38b51;
+  padding: .3rem .9rem;
+  margin-top:1.5rem;
+}
+.home-decision-result > span, .home-step-detail > span {
+  font-family:var(--font-mono), monospace;
+  font-size: .65rem;
+  color:#78532c;
+  text-transform:uppercase;
+  letter-spacing:.1em;
+  font-weight:600;
+}
+.home-decision-result strong { font-size:.95rem; line-height:1.55; color:#4a1025; }
+.home-problem-copy a.home-problem-secondary {
+  margin-top:.7rem;
+  display:flex;
+  width:fit-content;
+  color:#70666a;
+  border-color:#b8aa99;
+}
+.home-flow-line button {
+  position:relative;
+  z-index:1;
+  min-height:68px;
+  min-width:0;
+  display:grid;
+  justify-items:center;
+  align-content:start;
+  gap:.5rem;
+  color:#695c5b;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  cursor:pointer;
+}
+.home-flow-line button span { font-weight:600; transition:background .2s ease,border-color .2s ease,color .2s ease; }
+.home-flow-line button p { font-size:.65rem; line-height:1.4; letter-spacing:.055em; overflow-wrap:anywhere; text-align:center; font-weight:600; }
+.home-flow-line button[aria-pressed="true"] span { background:#4a1025; color:#f8f2e8; border-color:#4a1025; }
+.home-flow-line button[aria-pressed="true"] p { color:#4a1025; }
+.home-step-detail {
+  background:#fbf8f1;
+  border:1px solid #d7cbb8;
+  border-radius:10px;
+  padding:1rem;
+  margin-top:1.15rem;
+  min-height:105px;
+}
+.home-step-detail p { color:#443c3e; line-height:1.65; font-size:.9rem; margin-top:.5rem; }
+@media (max-width:720px) {
+  .home-flow-line button p { font-size:.64rem; }
+  .home-flow-line button { min-height:75px; }
+  .home-step-detail { min-height:unset; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-flow-line button span { transition:none; }
+}
+
+.home-flow-line button span { border:1px solid #a38b6a; }
+.home-flow-line button[aria-pressed="true"] span { border-color:#4a1025; }

@@ -1,3 +1,4 @@
+import { readBoundedJson, operationFailure } from "@/lib/server/api-safety";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
@@ -10,12 +11,9 @@ export async function POST(request: Request) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const input = await readBoundedJson(request);
+  if (!input.ok) return input.response;
+  const body = input.data;
 
   const parsed = SupportTicketCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -36,37 +34,31 @@ export async function POST(request: Request) {
     );
   }
 
-  const ticketNum = `ZAT-${crypto.randomInt(1000, 9999)}`;
+  const ticketNum = `ZAT-${crypto.randomUUID().slice(0, 13).toUpperCase()}`;
 
   if (session.mode === "supabase") {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
-    const { data: ticket, error } = await supabase
-      .from("support_tickets")
-      .insert({
-        ticket_number: ticketNum,
-        business_id: parsed.data.businessId,
-        project_id: parsed.data.projectId || null,
-        created_by: session.user.id,
-        subject: parsed.data.subject,
-        category: parsed.data.category,
-        priority: parsed.data.priority,
-      })
-      .select("*")
-      .single();
-    if (error || !ticket) {
-      return NextResponse.json({ error: error?.message ?? "Failed to create ticket" }, { status: 400 });
-    }
-    await supabase.from("ticket_messages").insert({
-      ticket_id: ticket.id,
-      sender_id: session.user.id,
-      body: parsed.data.message,
-      is_internal: false,
+    const { data: ticket, error } = await supabase.rpc("create_support_ticket_atomic", {
+      p_ticket_number: ticketNum,
+      p_business_id: parsed.data.businessId,
+      p_project_id: parsed.data.projectId || null,
+      p_subject: parsed.data.subject,
+      p_category: parsed.data.category,
+      p_priority: parsed.data.priority,
+      p_message: parsed.data.message,
     });
+    if (error || !ticket) {
+      return operationFailure("db", "ticket.create", "Ticket could not be created safely. Your draft has not been cleared.");
+    }
     return NextResponse.json({ ok: true, ticket }, { status: 201 });
   }
 
   const store = getLocalStore();
+  if (!store.businesses.some((b) => b.id === parsed.data.businessId) ||
+      (parsed.data.projectId && !store.projects.some((p) => p.id === parsed.data.projectId && p.businessId === parsed.data.businessId))) {
+    return NextResponse.json({ error: "Business or project not found or unavailable." }, { status: 404 });
+  }
   const now = new Date().toISOString();
   const ticket = {
     id: `tkt-${crypto.randomUUID().slice(0, 8)}`,

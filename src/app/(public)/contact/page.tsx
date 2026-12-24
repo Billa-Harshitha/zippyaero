@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ContactEnquiryForm } from "@/components/forms/ContactEnquiryForm";
 import { ShieldCheck, Clock, MailCheck } from "lucide-react";
 import { PublicPageHero } from "@/components/public/PublicPageShell";
-import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
+import { isSupabaseAdminConfigured } from "@/lib/supabase/server-env";
 
 export const dynamic = "force-dynamic";
 

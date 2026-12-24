@@ -1,11 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
-import { getSupabaseSecretKey, isSupabaseAdminConfigured } from "./env";
+import { getSupabaseSecretKey, isSupabaseAdminConfigured } from "./server-env";
+import { getSupabaseUrl } from "./env";
 
 export function createSupabaseAdminClient() {
   if (!isSupabaseAdminConfigured()) {
     return null;
   }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const url = getSupabaseUrl();
   const secretKey = getSupabaseSecretKey();
   if (!url || !secretKey) return null;
 

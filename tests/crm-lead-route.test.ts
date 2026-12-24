@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient }));
 import { PATCH } from "@/app/api/admin/leads/[id]/route";
 
 const call = (payload: unknown) =>
-  PATCH(new Request("http://localhost/api/admin/leads/test", { method: "PATCH", body: JSON.stringify(payload) }), { params: Promise.resolve({ id: "test" }) });
+  PATCH(new Request("http://localhost/api/admin/leads/test", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }), { params: Promise.resolve({ id: "test" }) });
 
 function mockDb({ visible = true, updated = true, noteError = false } = {}) {
   const lookup = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: visible ? { id: "test" } : null, error: null }) };

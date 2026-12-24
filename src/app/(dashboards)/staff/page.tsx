@@ -19,7 +19,6 @@ export default async function StaffPage() {
     redirect("/portal");
   }
 
-  const store = getLocalStore();
   if (session.mode === "supabase") {
     const result = await getSupabaseStaffDashboardData(session.user.id);
     const data = result.data;
@@ -47,6 +46,7 @@ export default async function StaffPage() {
       </DashboardShell>
     );
   }
+  const store = getLocalStore();
   const isAll = session.roles.includes("admin") || session.roles.includes("super_admin");
 
   const assignedProjectIds = new Set(

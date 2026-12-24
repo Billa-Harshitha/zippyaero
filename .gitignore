@@ -59,3 +59,7 @@ backup/
 *.tgz
 *.mp4
 *.mov
+
+# Local QA Python cache
+__pycache__/
+*.pyc

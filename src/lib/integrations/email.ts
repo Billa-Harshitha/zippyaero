@@ -40,6 +40,7 @@ export async function sendTransactionalEmail(params: {
         text: params.text,
       }),
       signal: AbortSignal.timeout(5000),
+      redirect: "error",
     });
 
     if (!res.ok) {
@@ -52,12 +53,12 @@ export async function sendTransactionalEmail(params: {
     }
 
     return { sent: true, configured: true, provider: "resend" };
-  } catch (err) {
+  } catch {
     return {
       sent: false,
       configured: true,
       provider: "resend",
-      reason: err instanceof Error ? err.message : "Email request failed",
+      reason: "Email request failed",
     };
   }
 }

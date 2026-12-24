@@ -2,12 +2,13 @@ import React from "react";
 import Link from "next/link";
 import { Bot, ShieldAlert, Workflow, CheckCircle2 } from "lucide-react";
 import { EnquiryAssistantWidget } from "@/components/ai/EnquiryAssistantWidget";
+import { VoiceAgentStudio } from "@/components/ai/VoiceAgentStudio";
 import { PublicCtaBand, PublicPageHero } from "@/components/public/PublicPageShell";
 
 export const metadata = {
   title: "AI & Automation",
   description:
-    "Modular AI enquiry assistants, lead qualification, and n8n workflow automation with human approval gates.",
+    "Explore browser-local chatbot and silent inbound/outbound voice workflow simulations, with consent gates and human approval.",
 };
 
 export default function AiAutomationPage() {
@@ -17,11 +18,11 @@ export default function AiAutomationPage() {
         variant="technical"
         eyebrow="AI and workflow engineering"
         title={<>Practical automation with human control built in.</>}
-        description="We design modular AI assistants and webhook-driven n8n workflows that reduce manual triage without surrendering security or administrative control."
+        description="Explore how enquiry triage, simulated voice workflows and reviewed automation could operate. These hands-on demonstrations use safe fictional data, with no live calls or paid provider usage."
         primaryHref="/contact?service=AI%20Chatbots%2C%20Agents%20%26%20Automation"
         primaryLabel="Plan an automation"
-        secondaryHref="/help"
-        secondaryLabel="Read platform help"
+        secondaryHref="#chatbot-demo"
+        secondaryLabel="Try the local demos"
       />
       <div className="mx-auto max-w-7xl space-y-14 px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
       <div className="grid gap-6 md:grid-cols-3">
@@ -41,8 +42,8 @@ export default function AiAutomationPage() {
             n8n Webhook Pipelines
           </h2>
           <p className="text-sm text-[#A1AAB8]">
-            HMAC-signed, idempotent outbound events trigger lead notifications, follow-up
-            reminders, and milestone updates reliably.
+            Signed, idempotent outbound event infrastructure can support reviewed notifications
+            and workflow handoffs when configured. Delivery does not mean a workflow has completed.
           </p>
         </div>
         <div className="glass-panel rounded-2xl p-6 space-y-3">
@@ -51,8 +52,8 @@ export default function AiAutomationPage() {
             Zero Privileged AI Bypass
           </h2>
           <p className="text-sm text-[#A1AAB8]">
-            AI models cannot grant roles, alter permissions, or execute destructive admin actions
-            without explicit human review.
+            This demo cannot change roles, permissions or records. Any production automation would require
+            authenticated, authorized server-side actions with explicit review.
           </p>
         </div>
       </div>
@@ -67,10 +68,10 @@ export default function AiAutomationPage() {
           </h3>
           <ul className="space-y-2.5 text-sm text-[#A1AAB8]">
             {[
-              "AI APIs stay disabled until explicit credentials are supplied.",
-              "Deterministic fallback handles public guidance at $0 token cost.",
-              "All n8n workflows validate payloads and enforce idempotency keys.",
-              "Email providers are only wired after explicit account authorization.",
+              "No model or phone provider is used by either local demo.",
+              "Deterministic guidance has no model inference or token cost.",
+              "The webhook infrastructure supports signed, idempotent events; workflow execution is not connected.",
+              "Voice, WhatsApp and email integrations require authorization, consent and a separately approved budget.",
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-[#C8A46A] mt-0.5" />
@@ -86,6 +87,7 @@ export default function AiAutomationPage() {
           </Link>
         </div>
       </div>
+      <VoiceAgentStudio />
       </div>
       <PublicCtaBand
         title="Map a safe automation opportunity before adding another tool."
