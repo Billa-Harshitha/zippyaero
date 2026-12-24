@@ -63,3 +63,9 @@ backup/
 # Local QA Python cache
 __pycache__/
 *.pyc
+
+# Cloudflare adapter output and local bindings/secrets
+.open-next/
+.wrangler/
+.dev.vars
+.dev.vars.*

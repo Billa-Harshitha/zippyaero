@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zippyaero-preview",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-10",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    { "binding": "WORKER_SELF_REFERENCE", "service": "zippyaero-preview" }
+  ],
+  "vars": {
+    "ZIPPYAERO_PUBLIC_PREVIEW": "true",
+    "AI_PROVIDER": "none"
+  },
+  "observability": { "enabled": false }
+}
